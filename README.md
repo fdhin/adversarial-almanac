@@ -1,6 +1,6 @@
 # adversarial-almanac — the adversary's almanac
 
-A two-part library for bug bounty hunters, CTF players, red teamers, and the AI agents that assist them:
+A three-part library for bug bounty hunters, CTF players, red teamers, and the AI agents that assist them:
 
 - **`tech/`** — one folder per technology (146 of them): a human-facing overview
   (`<tech>.md`) plus a machine-executable bug-bounty methodology
@@ -12,6 +12,12 @@ A two-part library for bug bounty hunters, CTF players, red teamers, and the AI 
   per-tool reference notes with catalog metadata, install recipes, and — for
   the bounty-core tools — full methodology supplements (workflow, recipes,
   noise/scope discipline, reporting evidence, verified references).
+- **`vulns/`** — the vulnerability-class axis: one folder per class
+  (`ssrf/`, `csrf/`, ...) with a human overview (`<class>.md`) plus an
+  executable playbook (`<class>-bug-bounty.md`). For custom-coded targets
+  where the tech axis has no unit to open, the class entry is the starting
+  page — class-generic detection, confirmation, bypass classes, and
+  escalation branches that dispatch into the tech vault's ecosystem units.
 
 ## Principles
 
@@ -28,9 +34,9 @@ A two-part library for bug bounty hunters, CTF players, red teamers, and the AI 
 
 ## Using with Obsidian
 
-`tech/` and `tools/` are Obsidian vaults by design (wikilinks resolve within
-each vault; the two are deliberately not cross-linked). Open either directory
-as a vault. Markdown is plain — any editor works.
+`tech/`, `tools/`, and `vulns/` are Obsidian vaults by design (wikilinks
+resolve within each vault; the three are deliberately not cross-linked).
+Open any of them as a vault. Markdown is plain — any editor works.
 
 ## License
 
