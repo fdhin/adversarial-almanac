@@ -2,9 +2,9 @@
 class: ssrf
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.2.1
-source: "authored to vault conventions; facts verified against upstream sources 2026-11-28; v1.1 additions imported from owner-supplied methodology (Danish original, 2026-11-28; English rewrite, additions-only); v1.2: external technical review applied (2026-11-28); v1.2.1: reviewer fact-check refinements"
-provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); v1.1: owner methodology import (credential forwarding, authority gap, severity rubric, triage intake, scope discipline); v1.2: external review — evidence discipline, secure-example redesign, trigger/observability taxonomy fix; v1.2.1: fact-check pass — definition narrowed to the destination-policy failure, terminology refined)"
+version: 1.3
+source: "authored to vault conventions; facts verified against upstream sources 2026-11-28; v1.1 additions imported from owner-supplied methodology (Danish original, 2026-11-28; English rewrite, additions-only); v1.2: external technical review applied (2026-11-28); v1.2.1: reviewer fact-check refinements; v1.3: ECS container-credential and renderer branches (additions-only, 2026-11-28)"
+provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); v1.1: owner methodology import (credential forwarding, authority gap, severity rubric, triage intake, scope discipline); v1.2: external review — evidence discipline, secure-example redesign, trigger/observability taxonomy fix; v1.2.1: fact-check pass — definition narrowed to the destination-policy failure, terminology refined; v1.3: container-credential family, ECS agent introspection, renderer confused-deputy model, scheme-availability matrix, filter resolver-shape bypasses, and downgrade pre-emption added — sources: AWS SDK Reference (container credentials endpoint), AWS security bulletin AWS-2025-018 (ECS agent introspection), AWS ECS Developer Guide (task metadata endpoints v2/v4), Latacora (ECS on EC2 IMDS hardening), Black Hills InfoSec (PDF-generator SSRF hunting), pdf4.dev (HTML-to-PDF SSRF), Chrome DevTools documentation (remote debugging); all accessed 2026-11-28)"
 ---
 
 # Server-Side Request Forgery (SSRF) Methodology
@@ -226,6 +226,15 @@ specific, never assume):
   case variation, and remember the two-parser seam: the filter may
   decode the URL differently than the client that fetches it.
 
+Scheme availability is fetch-stack-specific — probe it, and know
+the stack before investing in `gopher://` chains. curl-family
+clients speak gopher natively; WHATWG-conforming stacks (browser
+fetch, Node's undici) restrict requests to the http/https/data
+family and will not issue gopher; Python requests/httpx support is
+undocumented — treat as absent until probed. Where gopher is
+unavailable, CRLF injection in the URL path (4.3) remains the
+line-protocol delivery mechanism.
+
 ### 2.3 Loopback forms
 
 When `localhost`/`127.0.0.1` is filtered, the loopback interface
@@ -257,6 +266,47 @@ banner) confirms it. Resource-heavy destinations also make any SSRF a
 potential resource-exhaustion primitive — note it in the report, do
 not exercise it.
 
+### 2.5 Renderer-grade fetchers — fingerprint, then steer
+
+PDF/report generators, link previewers, and screenshot services are
+fetch-and-render pipelines: the renderer is a second fetcher with
+browser semantics — a confused deputy issuing requests from the
+host's network position while executing content you influenced.
+Fingerprint before investing in engine quirks:
+
+- **Engine identity.** The generated document's producer/creator
+  metadata names the engine and version (headless Chromium,
+  wkhtmltopdf, WeasyPrint-class template engines); the outbound
+  User-Agent on a fetched URL corroborates.
+- **`file://` semantics.** A renderer honoring `file://` reads local
+  files, and the read bypasses egress filtering by construction: a
+  `file://` load is served from the local filesystem and never emits
+  a packet, so no-internet subnets and egress firewalls do not touch
+  it. `file:///proc/self/environ` additionally leaks the process
+  environment — on container platforms, the credential endpoint path
+  lives there (4.2.1).
+
+Engine-specific branches:
+
+- **Chromium family** — JavaScript execution makes the renderer an
+  in-page agent: after the submitted URL passes validation, attacker
+  JS navigates (`window.location`) or embeds `<iframe>`/`<img>`
+  elements pointing at loopback, link-local, and internal targets
+  the submitted URL never named. Also probe for a DevTools endpoint
+  on the renderer host (`/json/version`, `/json/list`) — headless
+  Chrome at 136 and above ignores the remote-debugging switch
+  against the default data directory, narrowing this surface.
+- **wkhtmltopdf family** — `file://` and historical XHR-to-file
+  reach; no JavaScript debugging surface.
+- **Template/CSS engines** — no JavaScript; reach narrows to CSS
+  `@import` and attachment fetching.
+
+Full-read renderers enumerate by stacking: many `iframe`/`img`
+elements in one document, each pointed at one internal target — the
+rendered artifact labels which target responded. Blind renderers
+need volume: callbacks may only fire with tens of elements, not
+ones — scale the stack before declaring a channel dead.
+
 ## Phase 3 — Defeat the filter
 
 ### 3.1 Blacklist-based filters
@@ -268,6 +318,12 @@ The filter blocks strings (`127.0.0.1`, `localhost`, `admin`):
 - Obfuscate blocked strings: URL encoding, double URL encoding,
   case variation.
 - Redirect through a host you control (3.3).
+
+Resolver-shape bypasses complete the set: a validator using
+IPv4-only resolution never evaluates a hostname's AAAA records (an
+IPv6-only name passes every IPv4 check); IPv4-mapped IPv6 address
+forms (`::ffff:169.254.169.254`) miss blocklists that parse dotted
+quads only; both combine with the loopback forms in 2.3.
 
 ### 3.2 Allowlist-based filters
 
@@ -355,6 +411,51 @@ control (PUT + headers). Once credentials land, the cloud-provider
 units of the technology vault own the onward chains (aws, gcp,
 azure).
 
+### 4.2.1 Container workloads — task metadata and credential endpoints
+
+On AWS ECS a second link-local host serves the container plane, and
+its credential path carries no IMDSv2-style token gate. Branch by
+what answers:
+
+- **169.254.170.2, task metadata.** `/v2/metadata` (and the v3/v4
+  families where the platform serves them, addressed through
+  `ECS_CONTAINER_METADATA_URI[_V4]`) return task identity: cluster,
+  task ARN, container images, availability zone. Metadata, not
+  credentials — proof of internal position and recon data.
+- **169.254.170.2, container credentials.** With a task IAM role
+  attached, the container's `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`
+  names a path which, appended to `169.254.170.2`, serves live
+  task-role credentials (AccessKeyId, SecretAccessKey, Token) over
+  plain GET — no PUT, no custom header, so a URL-only SSRF completes
+  a chain IMDSv2 would have stopped. The path lives in the container
+  environment: `file:///proc/self/environ` (2.2, 2.5) or any
+  env-leaking surface yields it. Behind a load balancer the path is
+  per-task — env-read and credential-GET may land on different
+  tasks, so repeat the GET until the task matches or pin the
+  session. The EKS siblings are
+  `AWS_CONTAINER_CREDENTIALS_FULL_URI` with
+  `AWS_CONTAINER_AUTHORIZATION_TOKEN[_FILE]` (bearer token).
+- **169.254.169.254, host IMDS — launch-type gate.** On EC2-backed
+  awsvpc tasks, host IMDS is reachable by default and hop-limit-1
+  does not change that (the task ENI is one hop from the service);
+  the documented opt-out is `ECS_AWSVPC_BLOCK_IMDS`. On Fargate
+  there is no EC2 instance and no IMDS. A refused IMDS GET means
+  Fargate or blocked — concentrate on 169.254.170.2; an answering
+  GET means the 4.2 IMDS branches are live.
+- **Agent introspection, port 51678.** The ECS agent on each host
+  serves `/v1/metadata` and `/v1/tasks` (every task on that host,
+  with container inventory). Agents before 1.97.1 could expose the
+  port off-host where security groups allow it (CVE-2025-9039) —
+  probe 51678 on reachable instance addresses.
+
+Impact context for the report: AWS documents no task-to-task
+credential isolation on the EC2 launch type, and 2025 research
+(ECScape, Black Hat USA 2025) demonstrated fleet-wide task-role
+harvesting via agent impersonation once instance-level access
+exists — the task role's scope, not the endpoints' existence, sets
+the ceiling. Onward chains after credentials land belong to the
+technology vault's aws unit.
+
 ### 4.3 Internal-only services
 
 RFC1918 services with no external exposure — databases, caches,
@@ -363,6 +464,15 @@ services that expect non-HTTP or specific request shapes, forge the
 request through `gopher://` (scheme probe in 2.2), building method,
 headers and body into the URL. The gopher payload generators (see
 appendix) emit correct wire formats for the common ones.
+
+Where the fetch stack will not speak `gopher://` (2.2's
+availability matrix), CRLF injection in the URL path remains the
+delivery mechanism for line-oriented services: if the client
+forwards `%0d%0a` sequences into the request line, a plain HTTP GET
+carries protocol lines to Redis/Memcached-class targets — the
+request's own headers read as garbage commands and the injected
+lines execute. Confirm the fetcher preserves raw CR/LF before
+writing payloads.
 
 Classify every internal target on five levels before claiming impact:
 network reach, protocol compatibility, authentication, authorization,
@@ -502,6 +612,18 @@ Illustrative chains (format, not a scoring table):
 - unauthenticated caller → internal reach, blind, no demonstrated
   disclosure channel → medium; escalate only with evidence
 
+Two recurring triage discounts deserve pre-emption in the report
+text. "The disclosed metadata is not sensitive" — answer by tying
+the metadata to what it enables (the credential path it exposes,
+the internal map it hands the next bug, the account and cluster
+identifiers that make internal attacks addressable), not by
+re-asserting the disclosure. "The container has no internet
+egress" — egress restriction limits immediate exfiltration, not
+exposure: state what the position reaches and that any second
+primitive with method or egress control converts reach into theft.
+Severity tracks the reachable credentials' permissions and the
+chainability of what was disclosed, not the request shape.
+
 ### 5.2 Remediation (report-grade) — two designs
 
 **Design A — known destinations.** The caller chooses a configured
@@ -527,6 +649,17 @@ constrain egress at the network layer, never echo raw upstream
 responses. OWASP's SSRF prevention guidance (URL validation, DNS
 resolution, redirect handling, network restrictions) is the
 control-side reference.
+
+Containerized AWS targets add their own controls: scope the task
+role to least privilege (the credential endpoint is per-task and
+cannot be disabled without breaking the SDK), set
+`ECS_AWSVPC_BLOCK_IMDS=true` on EC2 awsvpc fleets to cut
+task-to-host-IMDS reach (bridge networking uses an iptables drop
+on the container chain; host network mode has no clean
+equivalent), restrict inbound 51678 to the agent's own host, and
+in renderer pipelines disable JavaScript, file access, and
+iframe/object embedding — flag names are engine-specific, and
+wkhtmltopdf's and Chromium's do not interchange.
 
 ### 5.3 Code pairs
 

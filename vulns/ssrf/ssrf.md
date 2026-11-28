@@ -4,7 +4,7 @@ kind: overview
 audience: offensive-security
 family: request-forgery
 aliases: [server-side request forgery]
-provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; v1.1: credential-attachment lens from owner methodology import 2026-11-28; v1.2: external review 2026-11-28 — actor model, authority phrasing, unsupported prevalence claims removed; v1.2.1: definition narrowed to the destination-policy failure, terminology refined"
+provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; v1.1: credential-attachment lens from owner methodology import 2026-11-28; v1.2: external review 2026-11-28 — actor model, authority phrasing, unsupported prevalence claims removed; v1.2.1: definition narrowed to the destination-policy failure, terminology refined; v1.3: container-credential family noted in the takeaway after the playbook gained the full branch"
 ---
 
 # SSRF
@@ -17,7 +17,7 @@ SSRF is a failure to constrain what a server-side component does on a caller's b
 
 The class comes in two shapes, and which one you have changes the whole exploitation plan. **Full SSRF** returns the fetched response to the attacker — you can read internal content directly. **Blind SSRF** fires the request but discards the response — you can still reach internal systems, confirm the reach out-of-band, and deliver payloads to internal listeners, but you cannot read answers in-band. Blind SSRF is routinely misjudged as low-impact for exactly the wrong reason: the position is spent even when the response is not. Between the two sits partial visibility — status codes, headers, error wording, or a derived artifact leaking response metadata without the body — and the axes are independent: observability describes what crosses back, not how the request was triggered; a renderer can be indirect and still surface fetched content, and a direct parameter can be blind.
 
-The operator takeaway: SSRF converts your external view into the server's internal view — the loopback trust zone (admin panels and recovery consoles bound to `localhost` on purpose), the cloud instance metadata service, and internal-only services that were never meant to be addressable from outside. It can be the finding when the unauthorized effect is demonstrated; a separate weakness matters when the claimed impact depends on one. Judge every SSRF by what its position was evidenced to touch, not by the request itself.
+The operator takeaway: SSRF converts your external view into the server's internal view — the loopback trust zone (admin panels and recovery consoles bound to `localhost` on purpose), the cloud metadata family — instance IMDS and, on container platforms, the per-task credential endpoint — and internal-only services that were never meant to be addressable from outside. It can be the finding when the unauthorized effect is demonstrated; a separate weakness matters when the claimed impact depends on one. Judge every SSRF by what its position was evidenced to touch, not by the request itself.
 
 ## The anatomy that matters on an engagement
 
