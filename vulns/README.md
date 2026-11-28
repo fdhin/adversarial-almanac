@@ -98,4 +98,6 @@ later owner-gated expansion, not part of this corpus-driven pass.
 Pilot (2026-11-28): [[ssrf]] — overview +
 [[ssrf-bug-bounty|bug bounty methodology]], upstream-grounded
 (PortSwigger Web Security Academy, AWS/GCP/Azure metadata docs),
-internal coverage ledger.
+internal coverage ledger. v1.1 (same day): owner-methodology import —
+triage intake, scope discipline, credential forwarding, authority-gap
+analysis, named internal targets, severity rubric, RCE-chain framing.

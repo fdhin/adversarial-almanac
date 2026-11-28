@@ -4,7 +4,7 @@ kind: overview
 audience: offensive-security
 family: request-forgery
 aliases: [server-side request forgery]
-provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); rewritten, not imported"
+provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; v1.1: credential-attachment lens from owner methodology import 2026-11-28"
 ---
 
 # SSRF
@@ -27,12 +27,18 @@ Every SSRF flows through the same chain, and each link is a place where misbehav
         -> filter / validation  (parses the URL — one parser)
         -> HTTP client fetch    (parses the URL again — a different parser)
         -> redirect handling    (a second, unvalidated destination)
+        -> what the client attaches (headers, cookies, credentials)
         -> response handling    (echoed | stored | parsed | discarded)
 
-Two structural properties drive most findings:
+Three structural properties drive most findings:
 
 - **The filter and the fetcher are different code.** The application's allowlist check is usually ad-hoc string matching; the actual fetch is a battle-tested HTTP client with its own URL parser. They disagree about what a URL *is* (userinfo `@`, fragments `#`, backslashes, encoded characters, IPv6 brackets) — and every disagreement is a bypass. Filter-based SSRF defenses fail at this seam far more often than they fail at the rules themselves.
 - **Validation happens before the fetch; redirects happen during it.** The filter inspects the URL the attacker submitted, then the client silently follows a `30x` to a destination nobody validated. The same holds for name resolution: the filter resolves the hostname once to check the IP, the client resolves it again to connect — a time gap that DNS rebinding lives in.
+- **Outgoing requests carry the application's identity.** The fetch
+  attaches the application's own headers, cookies, and credentials;
+  point it at a host you control and the application's authority
+  arrives in your log. Destination control alone is a
+  credential-leak primitive.
 
 ## Where you'll meet it
 
