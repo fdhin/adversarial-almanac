@@ -2,9 +2,9 @@
 class: ssrf
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.1.0
-source: "authored to vault conventions; facts verified against upstream sources 2026-11-28; v1.1 additions imported from owner-supplied methodology (Danish original, 2026-11-28; English rewrite, additions-only)"
-provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); v1.1: owner methodology import (credential forwarding, authority gap, severity rubric, triage intake, scope discipline)"
+version: 1.2.0
+source: "authored to vault conventions; facts verified against upstream sources 2026-11-28; v1.1 additions imported from owner-supplied methodology (Danish original, 2026-11-28; English rewrite, additions-only); v1.2: external technical review applied (2026-11-28)"
+provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); v1.1: owner methodology import (credential forwarding, authority gap, severity rubric, triage intake, scope discipline); v1.2: external review — evidence discipline, secure-example redesign, trigger/observability taxonomy fix)"
 ---
 
 # Server-Side Request Forgery (SSRF) Methodology
@@ -17,8 +17,10 @@ methodology owns the class-generic path to them.
 
 ## 1. The SSRF model in one page
 
-The application fetches a URL the caller controls. You control the
-destination; the server spends its position. Work the chain in order:
+The caller influences the request; a server-side component makes it
+from a network position — and possibly with an identity — the caller
+does not have. An outbound request alone is not a vulnerability; the
+finding is a crossed boundary. Work the chain in order:
 find the fetch, confirm the fetch, map the capability, defeat the
 filter, spend the position, report the position.
 
@@ -34,9 +36,13 @@ filter, spend the position, report the position.
 
 Answer these before Phase 0; they decide which phases matter:
 
-1. **How does the SSRF present?** Full (response returned) / blind
-   (fires, response discarded) / indirect (the fetch happens inside
-   another feature — PDF generation, image processing, XML parsing).
+1. **Trigger path × observability.** Trigger: direct (a parameter
+   you set is fetched) or indirect (the fetch happens inside another
+   feature — PDF generation, image processing, XML parsing).
+   Observability: full body, partial (status, headers, error wording,
+   or a derived artifact), or nothing in-band. The axes combine: a
+   renderer can be indirect and still surface fetched content; a
+   direct parameter can be blind.
 2. **How much HTTP control?** GET-only, or method / headers / body
    control? Method and header control unlock IMDSv2 and forged
    internal POSTs (4.3).
@@ -123,18 +129,22 @@ value, `Referer`, XML entity, JSON field, webhook config.
 
 Interpret the interaction log:
 
-- **DNS + HTTP interaction** — confirmed server-side fetch. Note the
-  source IP in the interaction log: it is the egress address, the
-  first fact of the server's internal position.
-- **DNS-only interaction** — the application resolved your name but
-  the HTTP request never arrived: network-level egress filtering that
-  permits DNS and blocks HTTP to unknown destinations. The fetch code
-  runs; the reach is capped. Internal-only destinations may still
-  work.
-- **No interaction** — either the parameter is never fetched (dead
-  surface), or all egress is firewalled, or the value is transformed
-  before use. Re-test after confirming with a plain listener (1.3)
-  before discarding the surface.
+- **DNS + HTTP interaction** — establishes: an outbound HTTP request
+  occurred and your name was resolved on the path. Not yet
+  established: that the vulnerable feature (rather than a scanner,
+  proxy, or integration) made it, or that the destination was
+  unauthorized. The connecting IP you observe is the source of that
+  connection; attributing it to the originating workload takes
+  correlation.
+- **DNS-only interaction** — establishes: a resolution occurred
+  somewhere in the path. Alternatives, none established over the
+  other: the fetch was attempted and blocked (DNS allowed, HTTP
+  egress filtered), or the feature validates URLs by resolving them
+  and never fetches. Either way the code path runs — internal-only
+  destinations may still work.
+- **No interaction** — none was observed in the test window: dead
+  surface, firewalled egress, or a transformed value. An absent
+  callback is not a clean bill of health for the surface.
 
 Distinguishing server-side from client-side fetching: use a canary
 domain in a context no browser JavaScript touches (webhook config,
@@ -154,12 +164,41 @@ HTTP works:
 Point the candidate at `http://ATTACKER_IP/`. Use a path unique per
 candidate so one log line identifies the fetch site.
 
+### 1.4 Claim ledger — evidence discipline for every claim
+
+The five-level ladder in 4.3 (reach, protocol, authentication,
+authorization, read-write) applies to every claim, not just internal
+services. Review and summarize evidence without silently promoting an
+inference to a finding:
+
+| Observed | Supports | Does not establish |
+|---|---|---|
+| An isolated DNS event | The name was resolved somewhere in the path | That the feature made an HTTP request, or that egress is blocked |
+| A correlated HTTP event from a feature built to call out | The feature caused an outbound request | That the destination was unauthorized, or that private services are reachable |
+| Response content from an approved, non-sensitive fixture | The caller obtained that content through the feature | That other data is obtainable, or that privileged actions are possible |
+| A synthetic credential arriving at an unintended destination | That credential was attached and disclosed in the observed flow | That production uses the same credential policy, or that the credential is privileged |
+
+Record per claim: artifact ID, execution context, observation window,
+alternative explanations, limits. Use explicit states — observed,
+inferred, not observed, not assessed. A missing artifact is never a
+finding, and never a clean bill of health.
+
+Two contrasting lessons that recur: an isolated callback with weak
+attribution is an attribution problem — not yet a vulnerability; a
+well-correlated callback from a feature whose job is calling out
+(webhooks, trackers) may be no vulnerability at all, because the
+outbound request was authorized by design.
+
 ## Phase 2 — Map the capability
 
 ### 2.1 Full vs blind
 
 - Response body returned in the application's answer = **full SSRF**
   — you can read internal content; go straight to reading targets.
+- Partial visibility is the common middle — status codes, headers,
+  error wording, timing, or a derived artifact (rendered PDF, resized
+  image, parsed excerpt) leak response metadata without the body.
+  Enumerate the partial channels before calling a case blind.
 - Response discarded = **blind** — probe with differentials instead:
   connection refused (fast, distinct error) vs filtered (timeout)
   vs open port (slow or different error) leaks a port map. Error
@@ -171,7 +210,7 @@ candidate so one log line identifies the fetch site.
 Probe scheme support on a confirmed fetch (behavior is fetcher-
 specific, never assume):
 
-    http://127.0.0.1/          baseline — must work
+    http://127.0.0.1/          control probe — plain HTTP baseline
     file:///etc/hostname       local file read (Java, libcurl-based)
     gopher://127.0.0.1:6379/_* request forging (see 4.3)
     dict://127.0.0.1:6379/info line-oriented service reach
@@ -193,8 +232,11 @@ address:
 
     localhost            127.0.0.1          127.1
     0177.0.0.1 (octal)   2130706433 (decimal)
-    0.0.0.0              [::]  (IPv6 loopback/any)
-    0x7f000001 (hex)     [::ffff:127.0.0.1] (IPv4-mapped)
+    0x7f000001 (hex)     [::1] (IPv6 loopback)
+    [::ffff:127.0.0.1]   (IPv4-mapped)
+    0.0.0.0 / [::]       (any / unspecified — commonly treated as
+                          loopback by connecting stacks; a category,
+                          not a guarantee)
 
 ### 2.4 Internal port sweep
 
@@ -288,19 +330,22 @@ Same destination range, three behaviors:
   `X-aws-ec2-metadata-token-ttl-seconds: 21600`, then send the
   returned token in `X-aws-ec2-metadata-token` on metadata GETs.
   Two gating facts: token PUTs carrying `X-Forwarded-For` are
-  refused, and the token response's hop limit is 1 — both matter
-  when your SSRF traverses a forwarding proxy or NAT.
+  refused, and the token response's hop limit defaults to 1
+  (configurable 1–64 per instance) — both matter when your SSRF
+  traverses a forwarding proxy or NAT.
 - **GCP**: `http://metadata.google.internal/` (or
   `169.254.169.254`) — requires header `Metadata-Flavor: Google`;
   service-account tokens under
   `/computeMetadata/v1/instance/service-accounts/default/token`.
 - **Azure IMDS**: `http://169.254.169.254/metadata/instance?api-version=2021-02-01`
   — requires header `Metadata: true`.
-- **Kubernetes**: the in-cluster API (`kubernetes.default`) is
-  network-reachable from the workload; driving it needs the
-  service-account token (`file://` reach or pod environment) — the
-  kubernetes unit of the technology vault owns the cluster-side
-  chains.
+- **Kubernetes**: three separate gates — network admission to the
+  in-cluster API (`kubernetes.default`), workload authentication (the
+  service-account token, which may not be automounted at all), and
+  authorization (an authenticated service account with no useful
+  permissions is reach, not compromise). Token via `file://` reach or
+  pod environment; the kubernetes unit of the technology vault owns
+  the cluster-side chains.
 
 Header-setting capability decides the branch: bare URL fetches can
 still hit IMDSv1 and unfiltered endpoints; IMDSv2 needs method
@@ -343,10 +388,13 @@ the forged request.
 
 ### 4.4 The authority gap (internal API exploitation)
 
-The request the SSRF fires carries the **application's** authority,
-not the attacker-user's. An internal API that trusts requests because
-they arrive from the application network hands that authority to
-whoever steers the destination. Four questions turn this into a
+The request the SSRF fires may inherit authority from its execution
+context — never the attacker-user's own. Network admission, attached
+credentials, and proxy identity are separate mechanisms: an internal
+API that trusts requests because they arrive from the application
+network grants its network-admission authority to whoever steers the
+destination; whether anything more travels with the request is a
+separate fact to establish (4.7). Four questions turn this into a
 finding:
 
 1. **Network-based trust** — does the API accept requests only
@@ -395,6 +443,11 @@ Investigate with an HTTP server you control:
 - Do the headers survive a redirect (a `30x` hop to your server)?
 - Any internal identifiers or tokens in the URL, body, or headers?
 
+Credential retention across redirects is client-specific: Requests,
+for example, follows redirects by default on GET and POST but not
+HEAD, and strips Authorization when a redirect crosses to a different
+host — check the target's client, do not assume.
+
 Use test credentials wherever the flow can be pointed at a staging
 identity. This consequence stands even when the SSRF cannot reach a
 single internal address — destination control plus automatic
@@ -426,30 +479,47 @@ report that says "the application can make requests" undersells a
 finding that says "any unauthenticated user can retrieve the
 instance's cloud credentials".
 
-Severity guidance by documented capability — guidance for the report,
-not an automatic CVSS mapping; final severity depends on documented
-impact and the customer's environment:
+State impact as a chain, not a severity row: **caller prerequisites
+→ violated boundary → affected resource → demonstrated consequence →
+unverified dependencies.** The response channel is not the
+consequence — a public-only request can be critical if it discloses a
+credential; an internal health response can establish reach while
+showing no material data exposure. If the program requests CVSS,
+record the vector separately, and distinguish impact on the vulnerable
+system from impact on subsequent systems reached through it.
 
-- HTTP requests to arbitrary public destinations only — low to medium
-- Blind SSRF with internal network reach — medium to high
-- Reading internal API responses — high
-- Reading sensitive internal data — high to critical
-- Exposure of privileged cloud credentials — critical
-- Unauthorized administrative actions — high to critical
-- Documented code execution — critical
+Illustrative chains (format, not a scoring table):
 
-### 5.2 Remediation (report-grade)
+- unauthenticated caller → public-destination control + automatic
+  credential attachment → synthetic credential disclosed → critical
+  if production shares the policy (dependency, not established)
+- authenticated low-privilege caller → loopback admin panel →
+  state-changing endpoint driven → high to critical
+- unauthenticated caller → internal reach, blind, no demonstrated
+  disclosure channel → medium; escalate only with evidence
 
-- Allowlist destination **host + scheme + port**, from one URL
-  parser shared with the fetcher.
-- Validate the **resolved IP** (deny loopback, link-local, RFC1918,
-  ULA) at connect time — after redirects, not before.
-- Disable automatic redirect following; if followed, re-validate
-  every hop.
-- Enforce IMDSv2 (`MetadataHttpTokens required`), constrain egress
-  at the network layer, never echo raw upstream responses. OWASP's
-  SSRF prevention guidance (URL validation, DNS resolution, redirect
-  handling, network restrictions) is the control-side reference.
+### 5.2 Remediation (report-grade) — two designs
+
+**Design A — known destinations.** The caller chooses a configured
+integration identifier, never an arbitrary URL. Origin, allowed
+operations, and destination-scoped credentials live in trusted
+configuration; the caller influences none of them.
+
+**Design B — arbitrary public destinations.** An isolated fetcher
+with no ambient credentials (no session, no instance role, no proxy
+identity) enforces destination policy where the final connection is
+made: resolved-address validation covering IPv4 and IPv6, redirects,
+retries, and proxy routing, each hop re-validated while
+hostname-based TLS verification is preserved. Constrain the response
+side separately — size, processing time, whether content may be
+rendered, stored, or returned. A safe destination does not make its
+response safe to process.
+
+Both designs: enforce IMDSv2 (`MetadataHttpTokens required`),
+constrain egress at the network layer, never echo raw upstream
+responses. OWASP's SSRF prevention guidance (URL validation, DNS
+resolution, redirect handling, network restrictions) is the
+control-side reference.
 
 ### 5.3 Code pairs
 
@@ -465,26 +535,28 @@ def fetch():
 ```
 
 ```python
-# SECURE — allowlist, single parser, resolved-IP check, no redirects
-import ipaddress, socket, requests
-from flask import Flask, request, abort
-from urllib.parse import urlparse
-app = Flask(__name__)
-
-ALLOWED = {("https", "api.example.com", 443)}
+# DESIGN A — caller picks an integration, not a URL
+INTEGRATIONS = {                       # trusted configuration
+    "currency": "https://api.example.com/v2",
+}
 
 @app.route("/fetch")
 def fetch():
-    p = urlparse(request.args.get("url", ""))
-    if (p.scheme, p.hostname, p.port or 443) not in ALLOWED:
+    origin = INTEGRATIONS.get(request.args.get("integration", ""))
+    if origin is None:
         abort(400)
-    ip = socket.gethostbyname(p.hostname)   # check what it resolves to NOW
-    a = ipaddress.ip_address(ip)
-    if a.is_loopback or a.is_private or a.is_link_local or a.is_unspecified:
-        abort(400)
-    r = requests.get(p.geturl(), allow_redirects=False, timeout=5)
-    return r.text
+    return requests.get(origin, timeout=5).text
 ```
+
+Design B is a transport contract, not a snippet: the component that
+opens the ultimate connection resolves the destination and enforces
+the policy (loopback, link-local, RFC1918, ULA — IPv4 and IPv6) at
+connect time, re-validating every redirect and retry hop, with no
+ambient credentials in the fetcher. A resolve-then-check in the
+application does not bind the connection: `requests.get(hostname)`
+resolves again at connect time, so a hostname that rebinds between
+check and connect passes the defense. Validate where the connection
+is made, or fix the destination entirely (Design A).
 
 ## Appendix — tool mapping (tools vault owns the pages)
 

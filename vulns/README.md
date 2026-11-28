@@ -101,3 +101,6 @@ Pilot (2026-11-28): [[ssrf]] — overview +
 internal coverage ledger. v1.1 (same day): owner-methodology import —
 triage intake, scope discipline, credential forwarding, authority-gap
 analysis, named internal targets, severity rubric, RCE-chain framing.
+v1.2 (same day): external-review corrections — secure-example flaw
+fixed (two-design remediation), claim ledger, four-question actor
+model, impact statements, taxonomy and fact fixes.
