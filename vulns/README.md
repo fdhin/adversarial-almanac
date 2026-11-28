@@ -103,4 +103,6 @@ triage intake, scope discipline, credential forwarding, authority-gap
 analysis, named internal targets, severity rubric, RCE-chain framing.
 v1.2 (same day): external-review corrections — secure-example flaw
 fixed (two-design remediation), claim ledger, four-question actor
-model, impact statements, taxonomy and fact fixes.
+model, impact statements, taxonomy and fact fixes. v1.2.1: reviewer
+fact-check pass — definition narrowed to the destination-policy
+failure, terminology and precision refinements.

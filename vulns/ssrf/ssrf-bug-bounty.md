@@ -2,9 +2,9 @@
 class: ssrf
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.2.0
-source: "authored to vault conventions; facts verified against upstream sources 2026-11-28; v1.1 additions imported from owner-supplied methodology (Danish original, 2026-11-28; English rewrite, additions-only); v1.2: external technical review applied (2026-11-28)"
-provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); v1.1: owner methodology import (credential forwarding, authority gap, severity rubric, triage intake, scope discipline); v1.2: external review — evidence discipline, secure-example redesign, trigger/observability taxonomy fix)"
+version: 1.2.1
+source: "authored to vault conventions; facts verified against upstream sources 2026-11-28; v1.1 additions imported from owner-supplied methodology (Danish original, 2026-11-28; English rewrite, additions-only); v1.2: external technical review applied (2026-11-28); v1.2.1: reviewer fact-check refinements"
+provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); v1.1: owner methodology import (credential forwarding, authority gap, severity rubric, triage intake, scope discipline); v1.2: external review — evidence discipline, secure-example redesign, trigger/observability taxonomy fix; v1.2.1: fact-check pass — definition narrowed to the destination-policy failure, terminology refined)"
 ---
 
 # Server-Side Request Forgery (SSRF) Methodology
@@ -19,8 +19,10 @@ methodology owns the class-generic path to them.
 
 The caller influences the request; a server-side component makes it
 from a network position — and possibly with an identity — the caller
-does not have. An outbound request alone is not a vulnerability; the
-finding is a crossed boundary. Work the chain in order:
+does not have. An outbound request alone is not a vulnerability. The
+finding is the destination-policy failure — a destination outside
+what the feature was meant to allow; identity and data consequences
+are separate claims, each evidenced on its own. Work the chain in order:
 find the fetch, confirm the fetch, map the capability, defeat the
 filter, spend the position, report the position.
 
@@ -339,8 +341,8 @@ Same destination range, three behaviors:
   `/computeMetadata/v1/instance/service-accounts/default/token`.
 - **Azure IMDS**: `http://169.254.169.254/metadata/instance?api-version=2021-02-01`
   — requires header `Metadata: true`.
-- **Kubernetes**: three separate gates — network admission to the
-  in-cluster API (`kubernetes.default`), workload authentication (the
+- **Kubernetes**: three separate gates — network reachability to
+  the in-cluster API (`kubernetes.default`), workload authentication (the
   service-account token, which may not be automounted at all), and
   authorization (an authenticated service account with no useful
   permissions is reach, not compromise). Token via `file://` reach or
@@ -389,11 +391,11 @@ the forged request.
 ### 4.4 The authority gap (internal API exploitation)
 
 The request the SSRF fires may inherit authority from its execution
-context — never the attacker-user's own. Network admission, attached
-credentials, and proxy identity are separate mechanisms: an internal
-API that trusts requests because they arrive from the application
-network grants its network-admission authority to whoever steers the
-destination; whether anything more travels with the request is a
+context — never the attacker-user's own. Network reachability,
+attached credentials, and proxy identity are separate mechanisms: an
+internal API that trusts requests because they arrive from the
+application network grants that reach-based trust to whoever steers
+the destination; whether anything more travels with the request is a
 separate fact to establish (4.7). Four questions turn this into a
 finding:
 
@@ -445,8 +447,10 @@ Investigate with an HTTP server you control:
 
 Credential retention across redirects is client-specific: Requests,
 for example, follows redirects by default on GET and POST but not
-HEAD, and strips Authorization when a redirect crosses to a different
-host — check the target's client, do not assume.
+HEAD, and strips Authorization when a redirect crosses to a
+different host — but that stripping does not remove
+application-defined secret headers, which may still travel across
+redirects. Check the target's client; do not assume.
 
 Use test credentials wherever the flow can be pointed at a staging
 identity. This consequence stands even when the SSRF cannot reach a
@@ -484,8 +488,8 @@ State impact as a chain, not a severity row: **caller prerequisites
 unverified dependencies.** The response channel is not the
 consequence — a public-only request can be critical if it discloses a
 credential; an internal health response can establish reach while
-showing no material data exposure. If the program requests CVSS,
-record the vector separately, and distinguish impact on the vulnerable
+showing no material data exposure. If the program requests CVSS, record both score and vector (FIRST's
+published-data requirement), and distinguish impact on the vulnerable
 system from impact on subsequent systems reached through it.
 
 Illustrative chains (format, not a scoring table):
@@ -509,10 +513,13 @@ configuration; the caller influences none of them.
 with no ambient credentials (no session, no instance role, no proxy
 identity) enforces destination policy where the final connection is
 made: resolved-address validation covering IPv4 and IPv6, redirects,
-retries, and proxy routing, each hop re-validated while
-hostname-based TLS verification is preserved. Constrain the response
-side separately — size, processing time, whether content may be
-rendered, stored, or returned. A safe destination does not make its
+retries, and proxy routing — re-validated whenever a new destination
+or connection is selected (connection reuse needs no fresh lookup).
+HTTPS origins still connect by hostname: a bare validated IP would
+bypass hostname verification, which is a separate control. Constrain the response
+side separately — size, processing time (a client read timeout is
+not a total-download deadline), whether content may be rendered,
+stored, or returned. A safe destination does not make its
 response safe to process.
 
 Both designs: enforce IMDSv2 (`MetadataHttpTokens required`),

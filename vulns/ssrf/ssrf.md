@@ -4,7 +4,7 @@ kind: overview
 audience: offensive-security
 family: request-forgery
 aliases: [server-side request forgery]
-provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; v1.1: credential-attachment lens from owner methodology import 2026-11-28; v1.2: external review 2026-11-28 — actor model, authority phrasing, unsupported prevalence claims removed"
+provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; v1.1: credential-attachment lens from owner methodology import 2026-11-28; v1.2: external review 2026-11-28 — actor model, authority phrasing, unsupported prevalence claims removed; v1.2.1: definition narrowed to the destination-policy failure, terminology refined"
 ---
 
 # SSRF
@@ -13,7 +13,7 @@ provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; acces
 
 ## What it is
 
-SSRF is a failure to constrain what a server-side component does on a caller's behalf: the caller influences the request, and the component supplies the network position — possibly an identity — that the caller does not have. An outbound request alone is not a vulnerability; a webhook is supposed to call out. The finding is that the request crossed a destination, identity, or data boundary the feature was meant to enforce. The defining property is not the request — applications make requests all the time — but the split between control and position: the attacker supplies the destination, and the server spends its own internal addressing, its network reach, and its trust relationships to fetch it. In a custom-coded application the fetch is usually some variant of "the developer accepted a URL from the user and passed it straight to an HTTP client".
+SSRF is a failure to constrain what a server-side component does on a caller's behalf: the caller influences the request, and the component supplies the network position — possibly an identity — that the caller does not have. An outbound request alone is not a vulnerability; a webhook is supposed to call out. The SSRF finding is the destination-policy failure — the request reached a destination outside what the feature was meant to allow. Identity and data disclosures can follow from it, and can also occur on an intended request with no SSRF at all, so each is a separate claim to evidence. The defining property is not the request — applications make requests all the time — but the split between control and position: the attacker supplies the destination, and the server spends its own internal addressing, its network reach, and its trust relationships to fetch it. In a custom-coded application the fetch is usually some variant of "the developer accepted a URL from the user and passed it straight to an HTTP client".
 
 The class comes in two shapes, and which one you have changes the whole exploitation plan. **Full SSRF** returns the fetched response to the attacker — you can read internal content directly. **Blind SSRF** fires the request but discards the response — you can still reach internal systems, confirm the reach out-of-band, and deliver payloads to internal listeners, but you cannot read answers in-band. Blind SSRF is routinely misjudged as low-impact for exactly the wrong reason: the position is spent even when the response is not. Between the two sits partial visibility — status codes, headers, error wording, or a derived artifact leaking response metadata without the body — and the axes are independent: observability describes what crosses back, not how the request was triggered; a renderer can be indirect and still surface fetched content, and a direct parameter can be blind.
 
@@ -35,7 +35,7 @@ Three structural properties drive most findings:
 - **The filter and the fetcher are different code.** The application's allowlist check is usually ad-hoc string matching; the actual fetch is a battle-tested HTTP client with its own URL parser. They disagree about what a URL *is* (userinfo `@`, fragments `#`, backslashes, encoded characters, IPv6 brackets) — and every disagreement is a bypass. Filter-based SSRF defenses fail at this seam far more often than they fail at the rules themselves.
 - **Validation happens before the fetch; redirects happen during it.** The filter inspects the URL the attacker submitted, then the client silently follows a `30x` to a destination nobody validated. The same holds for name resolution: the filter resolves the hostname once to check the IP, the client resolves it again to connect — a time gap that DNS rebinding lives in.
 - **Outgoing requests may inherit authority from their execution
-  context.** Network admission, attached credentials, and proxy
+  context.** Network reachability, attached credentials, and proxy
   identity are three separate mechanisms, each established
   separately; redirect following and credential retention vary by
   client and configuration. When credentials do attach
@@ -60,8 +60,9 @@ Three structural properties drive most findings:
    the more of the component's position is spent on their behalf.
 2. **Who executes it, and when?** The web process, a queued worker, a
    renderer, or a delegated service? A webhook's test ping and its
-   live delivery may run in different workers with different
-   policies — same deployment does not mean same authority.
+   live delivery need not share an execution path or policy — do not
+   assume equivalence without implementation or telemetry evidence;
+   same deployment does not mean same authority.
 3. **What authority does that component bring?** Network reach, an
    authenticated service identity, or neither? Authority is not one
    fact: admission, credentials, and proxy identity are separate
