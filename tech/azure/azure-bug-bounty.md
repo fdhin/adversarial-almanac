@@ -2,9 +2,10 @@
 technology: "Microsoft Azure attack surface (ARM / Entra ID / Managed Identity)"
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.2
+version: 1.3
 source: "six2dez/pentest-book (enumeration/cloud/azure.md + enumeration/cloud/serverless.md, no license — rewritten with attribution), accessed 2026-11-13; Supplement 2026-11-13: rewritten from dafthack/CloudPentestCheatsheets (cheatsheets/Azure.md), MIT, accessed 2026-11-13"
-provenance: "upstream-only (pentest-book + primary sources); zero corpus evidence by design — endpoint shapes, headers, role semantics, and defaults verified against Microsoft Learn (IMDS overview, Linux/Windows Run Command, RBAC built-in roles, blob anonymous-read access configuration) during authoring, 2026-11-13; supplemented 2026-11-13 from NetSPI/MicroBurst source analysis (elevateAccess REST form per Microsoft Learn elevate-access doc, token-only ARM paths, automation RunAs pivots, Kudu command/token paths, Wire Server extension-settings decryption — function set verified against repo master); supplemented 2026-11-13 from hausec/PowerZure source analysis (VM disk SAS export, Custom Script Extension/UserData-channel execution, Intune script push — function set verified against repo master)"
+last-refresh: 2026-12-03
+provenance: "upstream-only (pentest-book + primary sources); zero corpus evidence by design — endpoint shapes, headers, role semantics, and defaults verified against Microsoft Learn (IMDS overview, Linux/Windows Run Command, RBAC built-in roles, blob anonymous-read access configuration) during authoring, 2026-11-13; supplemented 2026-11-13 from NetSPI/MicroBurst source analysis (elevateAccess REST form per Microsoft Learn elevate-access doc, token-only ARM paths, automation RunAs pivots, Kudu command/token paths, Wire Server extension-settings decryption — function set verified against repo master); supplemented 2026-11-13 from hausec/PowerZure source analysis (VM disk SAS export, Custom Script Extension/UserData-channel execution, Intune script push — function set verified against repo master); enrichment 2026-12-03 toward the FastAPI methodology standard (triage table, noise/scope discipline, VULNERABLE/SECURE code pairs, current-year CVE table, coverage closeout, References) — new load-bearing claims verified against primary/near-primary sources: the Actor-token cross-tenant technique and CVE-2025-55241 against Dirk-jan Mollema's write-up (dirkjanm.io) and secondary advisory coverage, 2026-era Entra service-side advisories (CVE-2026-69836, CVE-2026-69851) against third-party bulletin summaries citing MSRC/NVD; IMDS/storage/RBAC defaults re-confirmed against Microsoft Learn"
 ---
 
 Companion page: [[azure|Azure attack surface overview]] — ARM / Entra ID / Managed Identity in one model. Tool notes live in the tools vault; Appendix A names tools in prose.
@@ -14,6 +15,37 @@ Companion page: [[azure|Azure attack surface overview]] — ARM / Entra ID / Man
 **Scope:** unauthenticated tenant recon, password attacks against Entra ID endpoints, token/credential loot on hosts, authenticated enumeration with `az` / Az PowerShell, Managed Identity and IMDS abuse, RBAC privilege escalation, persistence, and the hybrid Entra/on-prem bridges. **Out of scope:** generic web-app bugs on hosted sites (they belong to the web-stack units) — the metadata IP appears here only as an internal token source.
 
 **Authorization:** everything past Phase 1 mutates or reads a live directory. Password spray within scope only, minimal object creation, and treat run-command invocation as production RCE: one proof command, then stop.
+
+## Where the money is (triage priority)
+
+Azure's one structural truth sets the order: **authorization is token-shaped, not network-shaped — whoever holds or can mint a token owns the scope behind it.** So the payouts cluster where a token is stored carelessly, minted implicitly, or scoped far wider than its name suggests. Work top-down on a fresh engagement.
+
+| Priority | Class | Typical Azure shape | Typical severity |
+|---|---|---|---|
+| 1 | Managed Identity / IMDS token theft via SSRF | A web app on a VM/Function with an attached identity + any URL-fetch primitive → `vault.azure.net`/`management.azure.com` token | Critical |
+| 2 | Over-broad role assignment → one-command escalation | Stolen context holds Owner / User Access Administrator / Contributor / VM Contributor; UAA→Owner, Contributor→run-command/storage-keys | Critical |
+| 3 | Directory-role → RBAC bridge | Global Administrator → `elevateAccess` → User Access Administrator at root `/` → every subscription | Critical |
+| 4 | Secret/credential loot in resources | Key Vault, Automation variables/runbooks, App Config, Function app settings, ACR admin creds, storage account keys | High–Critical |
+| 5 | Context-file / credential-file theft on hosts | `.azure\` token cache, `.publishsettings`, `web.config` connection strings → `Import-AzContext` replay | High–Critical |
+| 6 | Password spray against Entra endpoints | `login.microsoftonline.com` password grant, AADSTS codes as the oracle, Smart Lockout per-IP | Medium–High |
+| 7 | Hybrid Entra ↔ on-prem bridges | AD Connect sync account (PHS hash dump), `AZUREADSSOACC$` Kerberos impersonation | Critical (cross-domain) |
+| 8 | Public storage / blob exposure | Container-level anonymous listing on `*.blob.core.windows.net`, over-permissive long-lived SAS | Medium–High |
+| 9 | Compute-plane execution beyond run-command | Custom Script Extension, UserData channel, DSC extension, VM extension protected-settings decryption | High |
+| 10 | Subdomain / dangling-resource takeover | Unclaimed CNAME → `*.azurewebsites.net` / `cloudapp.net` / `*.cloudapp.azure.com` | Medium–High |
+| 11 | Tenant recon / info disclosure | `getuserrealm.srf`, `.well-known/openid-configuration`, user-existence oracle | Low–Info (amplifier) |
+
+Priorities 1–5 are where almost every Azure payout lives; 6–11 build the map and the chains into them.
+
+## Noise and scope discipline (what NOT to do at volume)
+
+Azure's control plane is heavily logged and rate-aware; the fastest way to get a program paused is to generate volume. Hard rules:
+
+- **Password spray is low-and-slow, in-scope accounts only.** Smart Lockout is driven by source IP — a flood locks real users (a denial-of-service against the customer) and burns the oracle. One password across a vetted user list per lockout window, not a dictionary against each account. Federated domains: never spray the cloud endpoint (it cannot validate the password) — you only generate failed-auth noise.
+- **Run Command / Custom Script / UserData execution is production RCE.** One proof command (`whoami`, `hostname`), captured, then stop. Do not stage tools, pivot, or run loops. Output is capped at the last 4 KiB on Run Command — plan the single command to prove execution, not to do work.
+- **`elevateAccess` and any role mutation are audit-logged and per-user.** Microsoft ships a Sentinel detection template for the elevateAccess call. Fire it once if the engagement calls for it, record the request/response, and expect it to alert — never as casual recon.
+- **No port-scanning from an SSRF primitive.** A single request to the identity endpoint proving the token mints is the PoC. Internal-network sweeps from a server-side fetcher are out of scope unless explicitly authorized and monitored.
+- **Minimal object creation; always clean up.** Persistence proofs (new SP, webhook, SAS, guest user) are state changes on a live tenant — create one, prove it, delete it, and note the residue in the report. Runbook jobs are job-logged and cleanup can fail; verify what you left behind.
+- **Data-plane reads are still reads.** Dumping a Key Vault or storage container exfiltrates customer secrets. Pull the minimum to prove access (one secret name/version, one object listing), redact in evidence, and never copy data you do not need for the PoC.
 
 ## Decision tree (one screen)
 
@@ -102,6 +134,34 @@ curl -s -H "Metadata: true" \
 ```
 
 Swap `resource=` for `https://vault.azure.net` (Key Vault), `https://graph.microsoft.com` (directory), `https://storage.azure.com/` (storage). `az login --identity` on the box does the same and yields a full CLI session. SSRF in a web app hosted on the VM aims the same URL at the same endpoint — the header requirement (`Metadata: true`) and the mandatory `api-version` parameter are the two details a naive SSRF payload gets wrong. App Service / Functions: the identity endpoint is NOT IMDS — read `IDENTITY_ENDPOINT` and `IDENTITY_HEADER` from the environment and send the value as `X-IDENTITY-HEADER`.
+
+**Decision point — is this host identity-bearing?** The instance document returns 200 with JSON (`compute.resourceGroupName`, `subscriptionId`, `vmId`) → you are on an Azure VM. The token call returns `{"access_token":"eyJ...","token_type":"Bearer",...}` → the VM has an attached identity; decode the JWT (`jwt.io`-style, offline) and read `oid`/`appid` to know *which* identity and `aud` to confirm the audience. A 400/`Identity not found` from the token call → no managed identity attached: the IMDS path is a dead end here, pivot to context-file loot (Phase 2C) or the control-plane mint paths above. **Evidence to capture:** the instance document (proves the host), the token response with the signature truncated, and one authorized call made with the token (e.g. a Key Vault `GET` of a *named* secret you were told to use as proof) — the token alone is not impact; one successful resource call is.
+
+Where the token is minted through SSRF rather than a shell, the server-side failure is a one-line omission — the fetcher never refuses the link-local address:
+
+```python
+# VULNERABLE — an Azure-hosted fetcher reaches the metadata service
+import requests
+@app.post("/preview")           # "import from URL", webhook, avatar/link preview
+def preview(url: str):
+    return requests.get(url, headers={"Metadata": "true"}).text
+    # url=http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://vault.azure.net
+    #   -> mints a Key Vault token under the app's managed identity
+
+# SECURE — resolve the destination and refuse link-local / metadata ranges before connecting
+import ipaddress, socket
+from urllib.parse import urlparse
+BLOCKED = [ipaddress.ip_network(n) for n in
+           ("169.254.0.0/16", "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+def safe_fetch(url: str):
+    host = urlparse(url).hostname
+    addr = ipaddress.ip_address(socket.gethostbyname(host))   # resolve, then judge the IP
+    if urlparse(url).scheme != "https" or any(addr in net for net in BLOCKED):
+        raise ValueError("destination not allowed")
+    return requests.get(url, allow_redirects=False).text       # and re-check on every redirect hop
+```
+
+The `Metadata: true` + `api-version` requirement is a weak defense, not a strong one: a full-request SSRF or one that forwards attacker headers satisfies both, so the real control is refusing the address — and refusing it *after* DNS resolution, because a name that resolves to `169.254.169.254` (DNS rebinding) walks straight past a hostname denylist.
 
 Identity tokens are also mintable from the control plane, with no host access at all, wherever a resource you can aim carries an identity: Arc-enabled servers (Get-AzArcCertificates), container registries (Invoke-AzACRTokenGenerator), and user-assigned identities exercised through a deploymentScripts resource you create yourself — the deployment script runs under the chosen identity and can echo its freshly-minted token into the script output (Invoke-AzUADeploymentScript).
 
@@ -194,3 +254,165 @@ Rewritten from dafthack/CloudPentestCheatsheets (`cheatsheets/Azure.md`), MIT, a
 **A9. Device-code flow as the credential primitive.** The raw two-step flow — POST `/common/oauth2/devicecode`, then the `device_code` grant at `/common/oauth2/token` — with the well-known public client `1950a258-227b-4e31-a9cf-717495945fc2` (Azure PowerShell; its directory-read scopes are pre-consented in most tenants) returns a refresh token once someone approves the code at `microsoft.com/devicelogin`. As a collection path, that refresh token drives AzureHound headlessly (`azurehound -r "<refresh token>" list --tenant <tenant> -o out.json`, per the SpecterOps docs — it also answers for any other tenant the user can reach). As a phishing path, the victim approves in their OWN authenticated browser — their MFA and conditional access are satisfied by their session; the attacker keeps only the code's tokens. The credential-injection idea of Phase 5 has a service-principal variant here too: `az ad sp credential reset --id <app id>` replaces an SP's secret outright.
 
 **A10. Guest invite as persistence.** With directory write rights, POST `https://graph.microsoft.com/v1.0/invitations` with `invitedUserEmailAddress` + `inviteRedirectUrl` mints a guest account plus a redeem URL; a follow-up POST to `/roleManagement/directory/roleAssignments` (`roleDefinitionId` `62e90394-69f5-4237-9190-012177145e10`, the Global Administrator role template ID, `directoryScopeId` `/`) binds a role to the new principal. Guest creation is routine mail-flow activity in most tenants — quieter than a fresh cloud-only user in some estates.
+
+## Code-level failure modes (VULNERABLE / SECURE)
+
+Azure's exploitable bugs are mostly *configuration* bugs, so the failure modes live in infrastructure-as-code (Bicep/Terraform/ARM) and in the handful of app patterns that expose the token model. When the program's scope includes a repo or deployment templates, grep these shapes — the IaC gap is the live finding before the resource is ever deployed, and it maps one-to-one onto the runtime behaviors above. (The SSRF→IMDS pair lives in Phase 4, at the primitive it belongs to.)
+
+**Blob public access** — the two-level opt-in behind the storage exposure of the Fingerprint section:
+
+```bicep
+// VULNERABLE — account permits anonymous access, container opts in → anyone lists and reads
+resource sa 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'exampledata'
+  properties: { allowBlobPublicAccess: true }        // account gate open
+}
+resource c 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
+  name: '${sa.name}/default/backups'
+  properties: { publicAccess: 'Container' }           // 'Container' = anonymous listing
+}
+
+// SECURE — account refuses anonymous access (the current default on new accounts)
+resource sa 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'exampledata'
+  properties: { allowBlobPublicAccess: false }        // data-plane reads require a token/SAS
+}
+```
+
+**Role assignment scope** — the over-broad grant that becomes Priority 2:
+
+```bicep
+// VULNERABLE — Contributor (or Owner) at subscription scope to a broad/automation principal
+resource ra 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(subscription().id, principalId, 'b24988ac-6180-42a0-ab88-20f7382dd24c')  // Contributor
+  scope: subscription()                                // blast radius = the whole subscription
+  properties: { roleDefinitionId: '/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/b24988ac-6180-42a0-ab88-20f7382dd24c', principalId: principalId }
+}
+
+// SECURE — least privilege, scoped to the single resource the principal actually needs
+resource ra 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(storageAccount.id, principalId, 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')  // Storage Blob Data Reader
+  scope: storageAccount                                // scoped to one account, read-only data plane
+  properties: { roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions','ba92f5b4-2d11-453d-a403-e96b0029c9fe'), principalId: principalId }
+}
+```
+
+**SAS tokens** — the persistence foothold of Phase 6 item (4), written loosely:
+
+```bash
+# VULNERABLE — full-permission, year-long, no stored policy to revoke, HTTP allowed
+az storage container generate-sas --account-name exampledata --name backups \
+  --permissions rwdl --expiry 2027-12-31 --output tsv
+# rwdl = read/write/delete/list; a leaked URL is a year of data-plane control no one can revoke
+
+# SECURE — read-only, short-lived, HTTPS-only, bound to a revocable stored access policy
+az storage container policy create --account-name exampledata --container-name backups \
+  --name ro-30d --permissions r --expiry "$(date -u -d '+30 days' +%Y-%m-%dT%H:%MZ)"
+az storage container generate-sas --account-name exampledata --name backups \
+  --policy-name ro-30d --https-only --output tsv     # delete the policy to kill every SAS under it
+```
+
+**Secrets vs. managed identity** — the pattern that removes the loot in the first place:
+
+```bicep
+// VULNERABLE — a long-lived secret parked in app settings becomes Priority 4 loot
+resource app 'Microsoft.Web/sites@2023-01-01' = {
+  name: 'example-api'
+  properties: { siteConfig: { appSettings: [
+    { name: 'SQL_CONNECTION', value: 'Server=...;User Id=sa;Password=P@ssw0rd!' }  // readable via Kudu/app-settings
+  ] } }
+}
+
+// SECURE — no stored secret: the app authenticates to SQL/Key Vault with its own managed identity
+resource app 'Microsoft.Web/sites@2023-01-01' = {
+  name: 'example-api'
+  identity: { type: 'SystemAssigned' }                 // token minted at runtime, nothing to steal at rest
+  properties: { siteConfig: { appSettings: [
+    { name: 'KEY_VAULT_URI', value: 'https://example-kv.vault.azure.net/' }  // a URL, not a secret
+  ] } }
+}
+```
+
+**Key Vault authorization model** — why Supplement A5's self-grant works:
+
+```bicep
+// VULNERABLE — access-policy mode: a Contributor can write its own policy, then read every secret
+resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: 'example-kv'
+  properties: { enableRbacAuthorization: false, accessPolicies: [ /* ... */ ] }
+}
+
+// SECURE — RBAC mode: access needs a role assignment (auditable, least-privilege), policies are ignored
+resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: 'example-kv'
+  properties: { enableRbacAuthorization: true }
+}
+```
+
+Report an IaC finding the same way as a live one: the file and line, the resource it deploys, the runtime behavior it produces (cite the phase), and the one-property fix.
+
+## Known CVE quick table (verified, current-year-weighted)
+
+Azure differs from an installable framework in the one way that matters for this table: **there is almost never a version to fingerprint and match.** The control plane and Entra ID are a managed service — when Microsoft fixes a flaw it is fixed for every tenant at once, usually with no customer action, and frequently with no way for a hunter to tell a patched tenant from an unpatched one from the outside. So these rows are not "find the vulnerable version and exploit it." They are two things: a map of the *trust model* the methodology above exploits in its still-open forms, and a cue for what to hunt in audit logs on an assumed-breach engagement. Verify every score and status against the MSRC Security Update Guide (third-party trackers disagreed on scores and dates for most 2026 rows at the time of writing).
+
+| CVE | Component | Technique it defines | Status for a hunter |
+|---|---|---|---|
+| CVE-2025-55241 (CVSS 10.0) | Legacy Azure AD Graph (`graph.windows.net`) | **Actor tokens:** an undocumented service-to-service impersonation token, minted in the attacker's own tenant, has its tenant ID swapped and (with a victim's `netId`) impersonates any user — up to Global Admin — in *any other tenant*. The deprecated Graph API failed to validate the originating tenant and had no API-level logging, so the whole chain was invisible in the victim tenant. | **Closed.** Prod fix 2025-07-17, CVE issued 2025-09-04, Azure AD Graph retired 2025-08-31. The enduring lesson: a token's `tid` is a claim, not a boundary — and deprecated APIs are where validation rots. |
+| CVE-2026-69836 (CVSS 10.0) | Entra ID | Deserialization of untrusted data → unauthenticated remote code execution over the network. Reported fixed service-side (Aug 2026 bulletin). | Service-side; nothing to exploit on a patched tenant. On assumed-breach, correlate with the bulletin window. |
+| CVE-2026-69851 (CVSS 9.9) | Entra ID / Azure AD | SSRF by an authenticated attacker → privilege escalation — the same "a cloud service fetches a URL for you" class the SSRF→IMDS pair exploits, one layer up in Microsoft's own service. | Service-side. Illustrates that the SSRF-to-token-mint pattern is structural, not app-specific. |
+| CVE-2026-50481 (CVSS 9.9) | Entra ID | Elevation of privilege; Microsoft marks it "no customer action" — a defect in the operated service, not installed software. | Service-side; log-review only. |
+| CVE-2026-83941 | Entra ID | Missing authorization → privilege elevation. Suggested response is reviewing audit logs for unexpected role assignments and new app consents. | Service-side. The remediation *is* a detection hunt — unexpected role assignments / consents. |
+| CVE-2026-23663 (~High 7.5) | Azure Entra ID | Improper privilege management → network privilege escalation (May 2026). | Service-side. |
+
+Older Azure "CVEs" that a methodology would reach for are not CVEs at all — `elevateAccess` (the Global-Admin→UAA bridge, Phase 5) is a *documented feature* on a 2016 API version, and the context-file replay, IMDS mint, and run-command paths are design properties, not patched bugs. That is the point: Azure's highest-value techniques are configuration and trust-model abuse, which no patch closes. Two verify-before-report traps specific to this space: (1) many 2026 Entra advisories carry "Customer action required: None" — do not report them as something the *customer* must patch or as something you can demonstrate against their tenant; frame them as log-review items. (2) Third-party trackers and vendor blogs assigned conflicting CVSS scores and fix dates to the August-2026 Entra batch; the MSRC Security Update Guide entry is authoritative — gate on it when a blog and MSRC disagree.
+
+## Coverage closeout — falsifiable claims
+
+Know when you are done, and be able to defend it. Frame coverage as claims you actively tried to *disprove*: a claim you attacked and could not break is evidence; a checklist you ticked is not. For each, record the method, the exact calls, the result — and the boundary you did not cross.
+
+| Claim you tried to prove | Rejected (secure) if |
+|---|---|
+| The stolen identity holds more scope than its named role suggests | `az role assignment list --assignee <id> --all` and every escalation attempt (UAA→Owner, `elevateAccess`, app-credential add, group add) are blocked by the identity's actual permissions |
+| A compute foothold mints an identity token | the IMDS / `IDENTITY_ENDPOINT` token call returns no token (400 `Identity not found`) or a token with no usable resource audience — and no resource call with it succeeds |
+| A URL-fetch primitive reaches the metadata service | link-local/metadata addresses are refused after DNS resolution; no token is minted through the fetcher |
+| A directory-only compromise stays directory-only | the account is not a Global Admin, so `POST .../elevateAccess` is denied and no RBAC bridge to the subscriptions exists |
+| Resource stores hand out secrets to this identity | Key Vault (both RBAC and policy modes), Automation variables/runbooks, App Config, storage keys, Function app settings each deny the stolen identity |
+| Storage exposes data anonymously | `?restype=container&comp=list` and known-blob GETs on every discovered `*.blob.core.windows.net` account return `AuthenticationFailed`/400, not a listing or object |
+| A hybrid bridge turns the foothold into cross-domain control | the AD Connect sync account and `AZUREADSSOACC$` are not reachable from the foothold, and PHS/Seamless SSO are not deployed |
+
+The claims you can rarely close from outside are service-side: whether the tenant was exposed to a since-patched cloud CVE (CVE table) is not externally observable — name it as an assumed-breach log-review item on the customer, not a property you proved about the tenant.
+
+## Evidence and reporting
+
+Every finding ends with proof, not a capability claim. The Azure-specific standard:
+
+- **A token is not impact; a resource call is.** Capture the minted/replayed token with its signature truncated, then one authorized call that used it (a named Key Vault secret GET, a `listKeys` response, a single Run Command `whoami`). Decode the JWT offline and report `oid`/`appid`/`aud`/`tid` so the triager sees exactly which identity and audience.
+- **Capture the request *and* the response**, with `api-version` visible — it is mandatory on every ARM/IMDS call and its absence is the most common reason a PoC "doesn't reproduce" for the triager.
+- **Redact at the point of capture.** Secret values, full tokens, connection strings, customer data in blobs — prove access with a name/version/listing, never by exfiltrating the value. Pull the minimum the proof needs.
+- **State changes are gated and logged.** For any escalation or persistence proof (role assignment, `elevateAccess`, new SP/user/webhook/SAS), record that you made exactly one, that it is audit-logged (and which detection fires), and that you removed it — and name any residue cleanup could not remove.
+- **Map to the program's rubric:** cross-tenant/cross-subscription control — Critical; identity-token theft or one-command escalation — Critical/High; secret disclosure — High; anonymous storage exposure — Medium/High; tenant recon and info disclosure — Low/Info amplifiers.
+
+## References
+
+Primary / vendor sources anchoring the load-bearing claims (endpoint shapes, headers, defaults, role semantics):
+
+- Azure Instance Metadata Service (link-local `169.254.169.254`, in-VM-only, `Metadata: true` + mandatory `api-version`) — https://learn.microsoft.com/azure/virtual-machines/instance-metadata-service
+- Managed identity token acquisition from a VM (IMDS `identity/oauth2/token`, `resource=` audiences) — https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/how-to-use-vm-token
+- App Service / Functions managed identity (`IDENTITY_ENDPOINT` / `X-IDENTITY-HEADER`, not IMDS) — https://learn.microsoft.com/azure/app-service/overview-managed-identity
+- Run Command via the VM agent (elevated by default, `RunPowerShellScript`/`RunShellScript`, 4 KiB output cap) — https://learn.microsoft.com/azure/virtual-machines/windows/run-command and https://learn.microsoft.com/azure/virtual-machines/linux/run-command
+- Azure RBAC built-in roles (Owner / Contributor / User Access Administrator / Reader semantics, role definition IDs) — https://learn.microsoft.com/azure/role-based-access-control/built-in-roles
+- Elevate access to manage all subscriptions (`elevateAccess`, Global Admin → UAA at root `/`, audit-logged, per-user) — https://learn.microsoft.com/azure/role-based-access-control/elevate-access-global-admin
+- Anonymous read access to blobs (`allowBlobPublicAccess` account gate + container `publicAccess` level; prohibited by default on new accounts) — https://learn.microsoft.com/azure/storage/blobs/anonymous-read-access-configure
+- VM user data (base64, ≤64 KiB, unencrypted, IMDS-retrievable, `$expand=userData`) — https://learn.microsoft.com/azure/virtual-machines/user-data
+- AADSTS error codes (the spray oracle) — https://learn.microsoft.com/entra/identity-platform/reference-error-codes
+
+CVE / technique sources consulted for the current-year table (secondary coverage where noted; verify scores and status against MSRC):
+
+- Dirk-jan Mollema, "One Token to rule them all — obtaining Global Admin in every Entra ID tenant via Actor tokens" (CVE-2025-55241 primary technical write-up) — https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/
+- Cloud Security Alliance, Microsoft Entra ID Actor-token vulnerability analysis (CVE-2025-55241) — https://cloudsecurityalliance.org/articles/microsoft-entra-id-vulnerability-the-discovery-that-shook-identity-security
+- The Hacker News, "Microsoft Patches Critical Entra ID Vulnerability" (CVE-2025-55241, CVSS 10.0, patch 2025-09-04) — https://thehackernews.com/2025/09/microsoft-patches-critical-entra-id.html
+- NFLO knowledge base, August 2026 Microsoft cloud bulletin (CVE-2026-69836 deserialization RCE, CVE-2026-69851 SSRF→EoP; service-side) — https://nflo.tech/knowledge-base/2026-08-21-cve-2026-69836-en/
+- SentinelOne vulnerability database, 2026 Entra ID elevation-of-privilege entries (CVE-2026-50481, CVE-2026-23663) — https://www.sentinelone.com/vulnerability-database/
+- Microsoft Security Update Guide (authoritative MSRC advisory source; gate on this when trackers disagree) — https://msrc.microsoft.com/update-guide
+
+Upstream methodology sources (rewritten with attribution; function sets verified against repo master) remain as named in the frontmatter `provenance`: six2dez/pentest-book, dafthack/CloudPentestCheatsheets, NetSPI/MicroBurst, hausec/PowerZure.
