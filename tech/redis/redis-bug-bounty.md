@@ -2,10 +2,10 @@
 technology: Redis
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.1
-last-refresh: "2026-11-19"
-source: "rewritten from HackTricks (network-services-pentesting/6379-pentesting-redis.md), CC BY-NC 4.0, accessed 2026-11-12; unauthorized-instance exploitation-ladder supplement 2026-11-19"
-provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; credit in source line. Exploitation-ladder deep-dive supplement added 2026-11-19 (claude-opus-4-8): Lua-escape lineage, rogue-replication workflow, cloud-metadata pivots, CTF notes — CVEs re-verified against primary advisories"
+version: 1.2
+last-refresh: "2026-12-03"
+source: "rewritten from HackTricks (network-services-pentesting/6379-pentesting-redis.md), CC BY-NC 4.0, accessed 2026-11-12; unauthorized-instance exploitation-ladder supplement 2026-11-19; FastAPI-standard enrichment 2026-12-03"
+provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; credit in source line. Exploitation-ladder deep-dive supplement added 2026-11-19 (claude-opus-4-8): Lua-escape lineage, rogue-replication workflow, cloud-metadata pivots, CTF notes — CVEs re-verified against primary advisories. FastAPI-standard enrichment 2026-12-03 (claude-opus-4-8): where-the-money-is triage table, noise/scope discipline, config + application-integration VULNERABLE/SECURE pairs, consolidated verified CVE quick table, falsifiable-claims coverage closeout, main References trail — current-year advisories verified against the Redis security blog (May-2026 batch, CVE-2026-81934, CVE-2025-49844) and Redis Trust Center"
 ---
 
 Companion page: [[redis|Redis overview]] — what the technology is and where you will meet it. Tool reference notes live in the separate tools vault; Appendix A names the relevant tools in prose.
@@ -15,6 +15,26 @@ Companion page: [[redis|Redis overview]] — what the technology is and where yo
 **Scope:** standalone Redis on TCP/6379 (RESP, optionally TLS), Redis reached through an SSRF pivot, and managed Redis in the cloud. **Out of scope:** other key-value stores (Memcached, Valkey, KeyDB) — similar port, different protocol and tricks.
 
 **Authorization:** everything below presumes written permission. Steps flagged **DESTRUCTIVE** (`SAVE` into a live path, crontab writes, replica flips, `FLUSH*`) can break production. Run them only when the program explicitly permits, capture pre-state first, and always finish with the cleanup block for that step.
+
+## Where the money is (triage priority)
+
+Redis's whole threat model is one sentence: **an in-memory store whose control plane (`CONFIG`, `MODULE`, `REPLICAOF`, `EVAL`) is one text command away, and whose authentication is off by default.** Everything below is ordered by what a Redis target actually pays, not by how interesting the mechanism is. The single highest-value observation is usually the first round trip (`PING`→`+PONG` with no `-NOAUTH`); every rung after it is impact escalation on that one fact.
+
+| Priority | Class | Typical Redis shape | Typical severity |
+|---|---|---|---|
+| 1 | Unauthenticated access | `PING`→`+PONG`, no `-NOAUTH`; `INFO`/`CONFIG`/`KEYS` to anyone on the network | High on its own; Critical once any write rung lands |
+| 2 | File-write → RCE | `CONFIG SET dir` + `dbfilename` + `SAVE` into web root / `~/.ssh` / cron spool (Phase 6.1–6.3) | Critical |
+| 3 | Rogue-replication RCE | `REPLICAOF ATTACKER_IP` on 4.x/5.x + `MODULE LOAD` of a streamed `.so` (Phase 6.5 / S.3) | Critical |
+| 4 | Lua escape / engine memory-corruption | CVE-2022-0543 Debian `package` escape; 2025/2026 Lua & RESTORE UAF via `EVAL`/replication/`RESTORE` | Critical (RCE) / High (reproducible crash DoS) |
+| 5 | SSRF-to-Redis pivot | app fetcher reaching loopback/VPC `6379` via `gopher://` or CRLF injection (Phase 5 / S.9) | High (chains straight to 2–4) |
+| 6 | Sensitive data exposure | sessions, password-reset tokens, API keys, PII sitting in the keyspace | Medium–High by data class |
+| 7 | Cached-trust / unsafe deserialization in the app | the app trusts role/authz flags or deserializes blobs it reads back from Redis | High (account takeover / RCE in the app process) |
+| 8 | MODULE native-code load | `MODULE LOAD` of a `.so` already on disk (Phase 6.4) | Critical |
+| 9 | Post-shell cloud pivot | gained shell → instance metadata (IMDS) → IAM creds / K8s service-account token (S.4) | Critical (cloud-account reach) |
+| 10 | `rename-command`/ACL obscurity bypass | renamed verbs fingerprinted from command-count/error shape; ACL gaps on the `default` user | Medium (hardening, with an upgrade path) |
+| 11 | DoS / resource exhaustion | `KEYS *` / slow `EVAL` stalling the single thread; RESTORE and TLS-UAF crash probes | Low–Medium unless it reaches RCE |
+
+Phases 1–2 classify the target; Phases 3–4 decide which rungs are reachable; Phases 5–7 and the S-supplement are where the payouts live. Work them in order on a fresh target.
 
 ## Decision tree (one screen)
 
@@ -246,6 +266,131 @@ For each finding, validate cause not just symptom:
 - **SSRF pivot:** capture the `-ERR unknown command 'Host:'` response as protocol-level proof.
 - **Detection telemetry defenders should have (and you should note avoiding):** `CONFIG GET`/`CONFIG SET` on dir/dbfilename, `MODULE` commands, `REPLICAOF`/`SLAVEOF`, `FUNCTION`/`FCALL` bursts, `MONITOR` sessions, spike in `SLOWLOG` entries, replication resync events, new keys with PHP/Lua/cron-looking values.
 - **Hardening recommendations for the report:** set `requirepass` or ACL users; keep protected mode on; bind to specific interfaces; `rename-command` on `CONFIG`/`MODULE`/`FLUSHALL` with random equivalents (and say honestly that renaming is fingerprintable); keep Redis off version 4.x/5.x; run the process as an unprivileged user with no writable web/cron/spool paths; network-segment it from the web tier.
+
+## Noise and scope discipline (what NOT to do at volume)
+
+Redis punishes a heavy hand harder than most targets: it is single-threaded, has no account lockout, and persists whatever you write. Every item below has a single-request, evidence-first alternative that proves the same class.
+
+- **One write proves the class.** A single webshell/`authorized_keys`/cron write, captured with pre-state and cleanup, is the finding. Do not iterate rungs on a production cache, and never `FLUSHALL`/`FLUSHDB` a live instance to "get a clean DB" — that is a DESTRUCTIVE data loss, not a proof step (it is fine only on a disposable CTF box, S.6).
+- **`KEYS *` is a stop-the-world scan.** On a large keyspace it blocks the one command loop for every client — use `SCAN 0 COUNT 100` and page. `MONITOR` is similarly antisocial: it floods you and advertises your session in every defender's stream; sample it for seconds, not minutes.
+- **Credential guessing stays small.** Redis has no lockout, so a brute-force flood is pure noise, trivially logged, and rarely in scope — try the handful of likely shapes (`AUTH <pw>` and `AUTH <user> <pw>`) and move on. "No rate limit on `AUTH`" is a report line, not a licence to flood.
+- **Memory-corruption PoCs crash the server.** The Lua cluster (S.2), the RESTORE rows, and the TLS UAF are use-after-frees: one controlled attempt against a version you have confirmed in range, then stop. A reproducible crash *is* the reportable DoS — do not loop the groom against production hoping to land code execution.
+- **Rogue replication can replace the dataset.** Do not point a production cache at your rogue master to "prove" RCE. On a bounty, the in-range version banner plus `INFO replication` showing writable `REPLICAOF` is enough; reserve the live `redis-rogue-server` run for explicitly authorized, disposable targets.
+- **The SSRF proof is the error string, not the write.** An out-of-band or reflected `-ERR unknown command 'Host:'` is the protocol-level finding (Phase 5 / S.9). Firing the `gopher://` `FLUSHALL`+webshell chain at a production cache to "confirm" it is a destructive overreach.
+- **Post-shell, one hop only.** One IMDS read and one read-only identity call (`aws sts get-caller-identity`) demonstrate cloud reach (S.4). Do not enumerate the account, spawn persistence, or port-scan the VPC beyond what scope names.
+
+## Configuration and application-integration failure modes (VULNERABLE/SECURE pairs)
+
+Redis is a C service, so its code-level failure modes live in two places: the server's own `redis.conf`, and the application code that stores and reads back Redis values. Both are reportable patterns and both belong in your remediation sections.
+
+### Server configuration (`redis.conf`)
+
+```conf
+# VULNERABLE — reachable from anywhere, unauthenticated, every write primitive live
+bind 0.0.0.0
+protected-mode no
+# requirepass unset  -> default user, empty password
+enable-protected-configs yes          # dir/dbfilename settable at runtime (Redis 7+ default is 'no')
+enable-module-command yes             # MODULE LOAD available (Redis 7+ default is 'no')
+# no ACL users: the default user holds every command category
+
+# SECURE — private binding, authenticated, dangerous primitives locked
+bind 127.0.0.1 10.0.0.5               # loopback + one private interface, never 0.0.0.0
+protected-mode yes
+requirepass <long-random-secret>      # or, better, per-app ACL users (below)
+enable-protected-configs no
+enable-module-command no
+aclfile /etc/redis/users.acl          # e.g. 'user app on >secret ~app:* +@read +@write -@dangerous'
+rename-command FLUSHALL ""            # defence-in-depth only — fingerprintable, not a control (S.5)
+```
+
+The secure column is also your Phase 4 checklist read backwards: every knob you probe (`CONFIG SET dir`, `MODULE LIST`, `ACL GETUSER default`) is one of these settings answering.
+
+### Application integration — trusting cached authorization state
+
+```python
+# VULNERABLE — an authz decision read straight from a cache an attacker may be able to write
+role = redis.get(f"user:{uid}:role")       # any Redis write primitive => instant privilege escalation
+if role == b"admin":
+    grant_admin()
+
+# SECURE — authority is derived from the system of record; the cache only accelerates, never grants
+user = db.users.get(uid)                    # trusted store decides authority
+if user.is_admin:
+    grant_admin()
+```
+
+This is why reading the keyspace matters beyond the raw data: a role or entitlement flag cached in Redis turns any write-to-Redis primitive — or a developer who caches the *result* of an auth check — into account takeover at the application layer.
+
+### Application integration — unsafe deserialization of cached blobs
+
+```python
+# VULNERABLE — a value an attacker can place in Redis becomes code on read
+blob = redis.get(f"session:{sid}")
+data = pickle.loads(blob)                   # Redis write primitive (or open instance) => RCE in the app process
+
+# SECURE — a non-executing format, integrity-verified before use
+data = json.loads(redis.get(f"session:{sid}"))   # or a signed/HMAC'd payload verified before deserialization
+```
+
+`pickle.loads`, PHP `unserialize`, Java/`ObjectInputStream`, and `yaml.load` without `SafeLoader` over Redis-sourced bytes are all RCE-on-read. When source is in scope, grep every `redis.get`/`hgetall` consumer for a deserializer on the return value.
+
+### Application integration — command/CRLF injection into the Redis wire
+
+```python
+# VULNERABLE — user input concatenated into a raw command; a newline injects a second command
+sock.send(f"SET cache:{user_key} {value}\r\n".encode())
+# user_key = "x\r\nCONFIG SET dir /var/www/html\r\n..."  -> the app becomes your SSRF primitive
+
+# SECURE — a real client library that length-prefixes every argument as a RESP bulk string
+r.set(f"cache:{user_key}", value)           # binary-safe; CRLF inside an argument cannot start a new command
+```
+
+This is the same root cause the external SSRF pivot (Phase 5 / S.9) exploits — Redis's line-based, error-tolerant protocol — reached from inside the application instead of across the network. Any code path that builds RESP by string formatting rather than through a RESP-encoding client is a command-injection sink.
+
+## Known CVE quick table (verified)
+
+Weighted to current-year advisories; older entries earn one line only where they still define a live technique. All of these need the current user to reach the relevant command, which on an **open, no-auth instance is everyone** — "authenticated" collapses to "anyone" the moment Phase 1 returns `+PONG`.
+
+| CVE | Component / precondition | Problem (attacker view) | Fixed |
+|---|---|---|---|
+| CVE-2026-81934 | Redis core, TLS enabled, authenticated | Use-after-free in TLS pending-data processing → RCE. CVSS 7.5 (initial record listed 9.8; Redis asked for review) | 8.10.1 / 8.8.2 / 8.6.6 / 8.4.6 / 8.2.9 / 7.4.11 / 7.2.16 / 6.2.24 |
+| CVE-2026-23631 ("DarkReplica") | Redis core, Lua scripting, replica with `replica-read-only` **off**, authenticated | Lua use-after-free via master-replica sync → RCE. CVSS 6.1. Present in every version with Lua scripting | 6.2.22 / 7.2.14 / 7.4.9 / 8.2.6 / 8.4.3 / 8.6.3 |
+| CVE-2026-23479 | Redis core, authenticated | UAF when a blocked client is evicted while its command re-executes → RCE. CVSS 7.7 (found by an autonomous AI tool on a ~2-yr-old bug) | same May-2026 line (6.2.22 / 7.2.14 / 7.4.9 / 8.2.6 / 8.4.3 / 8.6.3) |
+| CVE-2026-25243 | Redis core, `RESTORE`, authenticated | Invalid memory access from a crafted serialized payload → RCE. CVSS 7.7 | same May-2026 line |
+| CVE-2026-25588 / -25589 | `RESTORE` + RedisTimeSeries / RedisBloom module, authenticated | Module-path RESTORE memory corruption → RCE. CVSS 7.7 | core line **plus** RedisTimeSeries 1.12.14/1.10.24/1.8.23, RedisBloom 2.8.20/2.6.28/2.4.23 |
+| CVE-2025-49844 "RediShell" (+ 46817 / 46818 / 46819) | Redis core, `EVAL`/`EVALSHA` reachable | ~13-yr Lua GC use-after-free → RCE as the redis process user. Interim defender mitigation = ACL-remove `EVAL`/`FUNCTION` (test for it) | 8.2.2 / 8.0.4 / 7.4.6 / 7.2.11 / 6.2.20 |
+| CVE-2022-0543 | Debian/Ubuntu *packaged* Redis ≈5.0–6.0.x | `package` table left populated in the Lua sandbox → `package.loadlib` reaches libc `system` from a sandboxed `EVAL`. CVSS 10.0, CISA KEV | fixed distro package revision (`apt upgrade redis-server`) |
+
+Turn the table into Phase-0/Phase-4 checks: any **TLS-enabled** core below the CVE-2026-81934 line is one coordinated-session crash probe from a DoS report; any instance where the current user can `RESTORE` (`COMMAND INFO restore` returns arity) is a crafted-serialized-payload memory probe; any build running **RedisTimeSeries/RedisBloom** needs the *module* version checked, not just `redis_version`; a **Debian** banner plus `EVAL "return tostring(package)" 0` returning a table address is CVE-2022-0543 (S.2); and any open instance hands `EVAL` to the world, so the 2025 RediShell cluster applies with no credential at all. These are memory-corruption paths — audit the **deployed** build (container image, package revision, module versions), expect crashes, and treat a reproducible crash as a reportable DoS even when you do not land code execution.
+
+## Coverage closeout — falsifiable claims
+
+Frame coverage as claims you actively tried to *disprove*. A claim you attacked hard and could not break is evidence; a ticked checklist is not. For each, record the method, the exact payload, and the boundary you did not cross so any residual-risk statement stays honest.
+
+| Claim you tried to prove | Rejected (secure) if |
+|---|---|
+| The port answers commands without credentials | every connection returns `-NOAUTH`/`-DENIED` before any command executes (Phase 1–2) |
+| A reachable instance exposes the file-write primitive | `CONFIG SET dir` is renamed/ACL-blocked **and** `MODULE`/`REPLICAOF` are gone (Phase 4, S.1) |
+| `EVAL` escapes the Lua sandbox | `package`/`os`/`io` probe as `nil` **and** the build is patched past the 2025/2026 Lua & RESTORE cluster (S.2, CVE table) |
+| An in-scope SSRF reaches the port | no fetcher yields `-ERR unknown command 'Host:'` against loopback/`[::1]`/VPC `6379` (Phase 5, S.9) |
+| The keyspace holds attacker-usable secrets | no sessions/tokens/API keys/PII readable, or data-plane access is fully credential-gated (Phase 3) |
+| The application trusts cached state an attacker can write | authority is re-derived from the system of record; cached values are advisory only (config pairs above) |
+| A single client can deny service | `KEYS *` / slow `EVAL` / RESTORE / TLS-UAF probes stay within the limits you are authorized to send, and none stalls the loop measurably |
+| A managed/hardened instance still grants a rung | `CONFIG`/`MODULE` absent, TLS + token enforced, only the data plane remains (Phase 7) |
+
+The one claim you can rarely close from outside: whether a `local`-only or loopback-bound instance falls to an SSRF you simply have not found yet. Name that as residual risk tied to the application's fetchers (Phase 5), not as a property of Redis — a `local` protection mode is satisfied by any loopback pivot, so "unreachable from the internet" is never the same as "safe".
+
+## References
+
+Primary sources consulted for the current-year CVE table and the configuration/integration failure modes (the rogue-replication, Lua-escape, and cloud-pivot sources are listed in the supplement's §S.10 and are not repeated here):
+
+- Redis security advisory, May 2026 batch — CVE-2026-23479 / -25243 / -25588 / -25589 / -23631 (fixed versions and per-CVE conditions) — https://redis.io/blog/security-advisory-cve202623479-cve202625243-cve-2026-25588-cve202625589-cve-2026-23631/
+- Redis security advisory, CVE-2026-81934 (TLS pending-data use-after-free; fixed 8.10.1 / 8.8.2 / 8.6.6 / 8.4.6 / 8.2.9 / 7.4.11 / 7.2.16 / 6.2.24; CVSS revised to 7.5) — https://redis.io/blog/security-advisory-cve-2026-81934/
+- Redis security advisory, CVE-2025-49844 "RediShell" (Lua GC UAF; interim ACL mitigation) — https://redis.io/blog/security-advisory-cve-2025-49844/
+- Redis Trust Center (advisory index, current fixed-release lines) — https://trust.redis.io/
+- Redis documentation — security, ACLs, and `protected-mode` / `enable-protected-configs` / `enable-module-command` semantics — https://redis.io/docs/latest/operate/oss_and_stack/management/security/
+- NVD, CVE-2022-0543 (Debian/Ubuntu Lua sandbox escape, CISA KEV) — https://nvd.nist.gov/vuln/detail/CVE-2022-0543
 
 ## Appendix A — Tooling
 
