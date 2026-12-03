@@ -3,7 +3,7 @@ technology: "Windows secret stores (LSASS, SAM/SECURITY hives, LSA secrets, DPAP
 kind: bug-bounty-methodology
 audience: ai-agent
 family: windows
-version: 1.1
+version: 1.2
 provenance: "evidence-grounded (16 files; chains quoted from across the evidence base) + upstream: Microsoft Learn (credentials-protection-and-management incl. RunAsPPL; DPAPI CryptProtectData; 'DPAPI backup keys on AD domain controllers'; netsh wlan; autologon registry KB), gentilkiwi mimikatz wiki, Impacket secretsdump/dpapi docs. Commands sanitized where needed. Verified 2026-11-12. Supplement 2026-11-13: source: six2dez/pentest-book (post-exploitation/windows/README.md, no license — rewritten with attribution), accessed 2026-11-13; adds fallback hive locations, WDigest gate, registry-secret extras, lsassy/Dumpert tooling (WDigest registry key per Microsoft's WDigest documentation). Enrichment 2026-12-03: deepened phases with decision points, expected outputs, evidence standards; added protection-fingerprint phase, CVE table, noise discipline, LAPS/registry-store phase, coverage closeout, reporting, references; grounded against Microsoft Learn (Credential Guard, LSA protection 24H2, Windows LAPS, DPAPI backup keys), NVD advisories (CVE-2026-26155, CVE-2026-20854), Elastic Security Labs (PPLFault Feb 2026), Synacktiv (secretsdump internals), SpecterOps (SharpDPAPI docs), Google Threat Intelligence (ADFS DPAPI key recovery)."
 last-refresh: 2026-12-03
 ---
@@ -271,7 +271,10 @@ Output to triage, in value order:
 | Service account lines (`SCCM/acct$: aes256...`) | Service-account hashes/keys | Crack or pass-the-hash to the service |
 | Machine account hash | Computer account NTLM | Silver ticket, S4U2Self (see [[kerberos]]) |
 | `:500:` / `:1000:`+ NT hashes | Local account hashes | Crack or pass-the-hash (see [[ntlm]]) |
+| `$DCC2$` / `$DCC$` lines | Cached domain credentials (MSCACHE, from the SECURITY hive) | Shuck against an NT wordlist (`-m 31600`/`31500`) or crack (`2100`/`1100`) — see [[ntlm]] |
 | `DPAPI_SYSTEM` machine/user keys | Machine-level DPAPI decryption keys | Feed into Phase 4 for machine-scope blobs |
+
+**Shucking note.** Everything this phase produces is also *wordlist material*: the SAM NT hashes and the DCC/DCC2 cached hashes can be fed as NT candidates (hashcat modes 27000/27100/31500/31600) against any NT-keyed capture from the same estate — a match proves password reuse without plaintext recovery, then PtH finishes it. Mode table, sourcing, and limits live in the hash-shucking supplement in [[ntlm]].
 
 ### 2.5 Configuration pair — access control
 

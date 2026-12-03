@@ -3,10 +3,10 @@ technology: "NTLM"
 kind: bug-bounty-methodology
 audience: ai-agent
 family: directory-services
-version: "1.1"
-source: "corpus-mined field methodology (38 machines) expanded to the vault standard 2026-12-03"
+version: "1.2"
+source: "corpus-mined field methodology (38 machines) expanded to the vault standard 2026-12-03; hash-shucking supplement 2026-12-03 (TrustedSec, Austin Coontz)"
 last-refresh: "2026-12-03"
-provenance: "corpus-mined (38 machines) + upstream-verified: [MS-NLMP] protocol page (v38.0), impacket ntlmrelayx.py source (server families, stopping conditions), Responder README (poisoners, rogue services, -m 7500 Kerberos capture, analyze mode), PetitPotam README (MS-EFSRC, CVE-2021-36942, no-creds-vs-DC), hashcat v8 example table (5600/5500/7500/1000). Signing-context family (netexec probe lines) observed in 42 files. Lab-safe placeholders (ATTACKER_IP, 198.51.100.x, example.com). Verified 2026-11-12. ENRICHMENT 2026-12-03 (standard-expansion): deepened each phase to command→expected-output with decision points and evidence capture; added scope/noise discipline, VULNERABLE/SECURE posture pairs, a current-year-weighted CVE quick table, a falsifiable coverage closeout, and a References trail. Sources consulted this pass: Synacktiv CVE-2025-33073 in-depth analysis (reflection mechanism, dnstool/PetitPotam/ntlmrelayx+krbrelayx commands, mrxsmb.sys patch), NVD CVE-2025-33073, Check Point CVE-2025-24054 in-the-wild writeup, NVD/CISA CVE-2024-43451, Microsoft MSRC 'Mitigating NTLM relay attacks by default' (Dec 2024, EPA defaults Server 2025), Microsoft SMB security hardening + SMB signing docs (24H2/Server 2025 signing-required default), KB5135557 NTLM signing rollout (2026-11 / 2027-05), Microsoft LDAP signing doc + ADV190023, Microsoft 'disabling NTLM by default' roadmap, Netwrix ESC8 note, hashcat example-hash table. See ## References."
+provenance: "corpus-mined (38 machines) + upstream-verified: [MS-NLMP] protocol page (v38.0), impacket ntlmrelayx.py source (server families, stopping conditions), Responder README (poisoners, rogue services, -m 7500 Kerberos capture, analyze mode), PetitPotam README (MS-EFSRC, CVE-2021-36942, no-creds-vs-DC), hashcat v8 example table (5600/5500/7500/1000). Signing-context family (netexec probe lines) observed in 42 files. Lab-safe placeholders (ATTACKER_IP, 198.51.100.x, example.com). Verified 2026-11-12. ENRICHMENT 2026-12-03 (standard-expansion): deepened each phase to command→expected-output with decision points and evidence capture; added scope/noise discipline, VULNERABLE/SECURE posture pairs, a current-year-weighted CVE quick table, a falsifiable coverage closeout, and a References trail. Sources consulted this pass: Synacktiv CVE-2025-33073 in-depth analysis (reflection mechanism, dnstool/PetitPotam/ntlmrelayx+krbrelayx commands, mrxsmb.sys patch), NVD CVE-2025-33073, Check Point CVE-2025-24054 in-the-wild writeup, NVD/CISA CVE-2024-43451, Microsoft MSRC 'Mitigating NTLM relay attacks by default' (Dec 2024, EPA defaults Server 2025), Microsoft SMB security hardening + SMB signing docs (24H2/Server 2025 signing-required default), KB5135557 NTLM signing rollout (2026-11 / 2027-05), Microsoft LDAP signing doc + ADV190023, Microsoft 'disabling NTLM by default' roadmap, Netwrix ESC8 note, hashcat example-hash table. Hash-shucking supplement 2026-12-03: NT-candidate modes 27000/27100/31500/31600/35300/35400 (verified against the hashcat example-hash table and PR #2607), reuse-proof workflow, sourcing, and limits — rewritten from TrustedSec 'Holy Shuck! Weaponizing NTLM Hashes as a Wordlist' (Austin Coontz, 2025-12-09). See ## References."
 ---
 
 # NTLM bug bounty methodology
@@ -483,3 +483,45 @@ escalate through.
 - Microsoft, "Advancing Windows security: disabling NTLM by default" (deprecation roadmap) — https://techcommunity.microsoft.com/blog/windows-itpro-blog/advancing-windows-security-disabling-ntlm-by-default/4489526
 - Netwrix, "ESC8 is still the most common AD CS finding we see" — https://netwrix.com/en/resources/blog/esc8-ad-cs/
 - hashcat example hashes (modes 5600/5500/7500/1000) — https://hashcat.net/wiki/doku.php?id=example_hashes
+
+## Supplement (2026-12-03) — hash shucking: NT hashes as the wordlist
+
+### The technique
+
+Plaintext recovery is not the only thing a captured NT-based hash is good for. Wherever the NT hash is the underlying key — NetNTLMv1/v2 challenge-responses, Kerberos RC4 (etype 23) roasts, DCC/DCC2 cached credentials — you can skip recovery entirely: feed a list of NT hashes (one 32-hex value per line) as the *wordlist* to Hashcat's NT-candidate modes. A match proves password reuse against an account whose NT hash you already hold; from there either recover the plaintext from that NT hash (mode 1000 — roughly 100× faster than the roast formats on comparable hardware) or skip recovery and pass the hash directly (Phase 5).
+
+| Target hash type | Password mode | NT-candidate mode |
+|---|---|---|
+| NetNTLMv1 / NetNTLMv1+ESS | 5500 | 27000 |
+| NetNTLMv2 | 5600 | 27100 |
+| Domain Cached Credentials (DCC) | 1100 | 31500 |
+| Domain Cached Credentials 2 (DCC2) | 2100 | 31600 |
+| Kerberos 5 etype 23, TGS-REP | 13100 | 35300 |
+| Kerberos 5 etype 23, AS-REP | 18200 | 35400 |
+| Kerberos 5 etype 23, AS-REQ pre-auth | 7500 | none exists |
+
+```bash
+# a captured challenge-response vs. a DC-sourced NT wordlist — a hit is proven reuse, not a password
+hashcat -m 27100 netntlmv2.txt nt_wordlist.txt
+```
+
+### Where the NT wordlist comes from
+
+Richest source: an NTDS/DCSync dump with history — [[ntds]], `secretsdump … -history -user-status`: password history multiplies the candidate set and exposes rotation patterns (historical NT hashes frequently match accounts still using an old password elsewhere). Next: SAM/SECURITY hive extractions ([[windows-secrets]]) — weaker, because LAPS and sparse local-account reuse limit the hit rate. Same-estate hashes give the best return; the power case is multi-domain and trust scenarios — NT hashes from a controlled domain, NT-based captures from the target, reuse validated in minutes and lateral-movement targets prioritized.
+
+### Discipline and limits
+
+- Candidates are exact 32-hex NT strings — wordlist rules do not apply (mangling a hash destroys it as a candidate); current hashcat releases skip lines that are not 32 hex digits instead of mis-hashing them.
+- NT-candidate modes are not faster than their password modes — the win is validating *unrecoverable* passwords: a 60-character passphrase proves reuse exactly as fast as a weak one.
+- Kerberos etypes 17/18 (AES) keys are not NT-derived — shucking does not apply; the AES password modes (19600/19700, 32100/32200) are the only lane ([[kerberos]]). An AES-only domain that refuses RC4 closes the roast-shuck lane entirely.
+- Report craft: the finding is *reuse plus demonstrated access* (the PtH action), never "password cracked" — cite the matched hash pair, the account, and the authenticated action.
+
+### References (Supplement, added 2026-12-03)
+
+- TrustedSec — "Holy Shuck! Weaponizing NTLM Hashes as a Wordlist" (Austin Coontz, 2025-12-09; accessed 2026-12-03) — https://trustedsec.com/blog/holy-shuck-weaponizing-ntlm-hashes-as-a-wordlist
+- Sam Croley — "What the Shuck? Layered Hash Shucking" (talk; the original research) — https://www.youtube.com/watch?v=OQD3qDYMyYQ
+- hashcat example hashes (NT modes 27000/27100/31500/31600/35300/35400) — https://hashcat.net/wiki/doku.php?id=example_hashes
+- hashcat PR #2607 — "Cracking NetNTLMv1/v2 using NT hashes" — https://github.com/hashcat/hashcat/pull/2607
+- Scott Brady — "Beware of password shucking" (the layered-hash original) — https://www.scottbrady.io/authentication/beware-of-password-shucking
+
+*Supplement added 2026-12-03: hash shucking — NT hashes as wordlist candidates against every NT-keyed capture (mode table above), the reuse-proof workflow, sourcing from [[ntds]] and [[windows-secrets]], and the rules/AES limits — rewritten from the TrustedSec article (Austin Coontz); mode numbers verified against the hashcat example-hash table and PR #2607. Extends Phase 2 (Crack) and Phase 5 (PtH); no existing content altered beyond the frontmatter version/source/provenance bump.*

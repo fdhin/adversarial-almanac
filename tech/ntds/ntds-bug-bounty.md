@@ -3,7 +3,7 @@ technology: "NTDS.dit / DC secrets"
 kind: bug-bounty-methodology
 audience: ai-agent
 family: directory-services
-version: "1.1"
+version: "1.2"
 source: "corpus-mined methodology v1.0 (40 machines) expanded 2026-12-03 to the FastAPI methodology standard"
 provenance: "corpus-mined (40 machines; local-SAM-only secretsdump users (4 files) are tracked by [[windows-secrets]]) + upstream-verified: impacket secretsdump.py source (methods and flags), Microsoft AD-schema extended-right pages (GUIDs), learn.microsoft ntdsutil IFM page, hashcat v8 example-hash table (2100 DCC2 / 1000 NTLM). Lab-safe placeholders throughout. Verified 2026-11-12. Supplement 2026-11-13: source: six2dez/pentest-book (post-exploitation/windows/README.md and ad/README.md, no license — rewritten with attribution), accessed 2026-11-13; adds the SeBackupPrivilege route, LM-era filter, skeleton-key endgame note. Enrichment 2026-12-03 (last-refresh): deepened every phase with preconditions / expected output / decision points / evidence, added where-the-money triage, DSInternals offline-extraction depth, VULNERABLE/SECURE config pairs, noise-discipline, a current-year CVE table, coverage-closeout and a References trail. Sources consulted and verified: impacket secretsdump.py source (sources.debian.org, 0.13.0 — `-just-dc-user` implies `-just-dc` / DRSUAPI-only, `-history`, `-user-status`, `-pwd-last-set`, LOCAL mode); SpecterOps 'Juicing ntds.dit Files' (Grafnetter, 2025-08-14) + DSInternals docs (Get-BootKey, Get-ADDBAccount, Get-ADDBServiceAccount, Get-ADDBTrust, LAPS/RODC); Akamai 'Abusing dMSA' + 'BadSuccessor is dead' (Golden dMSA, CVE-2025-53779); CVE-2026-70229 LDAP-signing-bypass→relay→DCSync (SpecterOps/MSRC, Oct 2026 — affected builds to be confirmed in MS Security Update Guide); hashcat example-hash table. accessed 2026-12-03."
 last-refresh: "2026-12-03"
@@ -266,6 +266,8 @@ impacket-secretsdump -system SYSTEM -ntds ntds.dit LOCAL -history -user-status -
 
 # sqlite tooling for targeted browsing (observed: ntdsdotsqlite)
 ```
+
+**Why `-history` matters beyond rotation.** Every historical NT hash is also a shucking candidate: old passwords are frequently *still in use* on another account, tier, or domain. A DCSync or offline DIT dump with `-history` is the richest NT-hash wordlist you will ever hold — feed it to hashcat's NT-candidate modes against any NT-keyed capture (roasts, NetNTLMv1/v2, DCC/DCC2) to prove reuse and pivot with PtH. The technique home, mode table, and limits: the hash-shucking supplement in [[ntlm]].
 
 Why SYSTEM is mandatory: the DIT's secrets are encrypted with keys derived from
 the **bootkey (SYSKEY)** stored in the SYSTEM hive — Microsoft's own ADDSDeployment

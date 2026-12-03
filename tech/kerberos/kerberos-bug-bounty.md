@@ -3,10 +3,10 @@ technology: "Kerberos"
 kind: bug-bounty-methodology
 audience: ai-agent
 family: directory-services
-version: "1.1"
-last-refresh: "2026-11-19"
+version: "1.2"
+last-refresh: "2026-12-03"
 provenance: "field-mined (60 engagements; full machine-level ledger in internal coverage ledger) + upstream-verified: hashcat v8.0.0 example-hash table (modes 13100/18200/19600/19700/32100/32200), Microsoft Learn 'Kerberos Constrained Delegation Overview', NVD CVE-2020-17049 (bronze bit). Lab-safe placeholders throughout; clock-sync note field-sourced. Verified 2026-11-12. Supplement 2026-11-13: source: six2dez/pentest-book (post-exploitation/windows/ad/kerberos-attacks.md, no license — rewritten with attribution), accessed 2026-11-13; adds spray/keyring/delegation-blocker notes (Protected Users behavior verified against Microsoft Learn's Protected Users page). Ports.md additions (88/tcp user-oracle section): six2dez/pentest-book (enumeration/ports.md, no license — rewritten with attribution), accessed 2026-11-13. Supplement 2026-11-19 (AD bounty craft): expanded roasting/AS-REP/spray/delegation/forgery/relaying craft with command→output blocks, PAC-evidence standards and CTF notes; Rubeus/Impacket syntax and Kerberos AS-REQ error codes re-verified against SpecterOps Ghostpack docs, Impacket examples and Microsoft Learn; CVE-2020-17049, CVE-2021-42278/42287 (noPac) and CVE-2022-33679 re-verified against NVD/MSRC and vendor advisories (NetSPI, Horizon3, Silverfort). See the 2026-11-19 References block."
-source: "six2dez/pentest-book (enumeration/ports.md, no license — rewritten with attribution), accessed 2026-11-13"
+source: "six2dez/pentest-book (enumeration/ports.md, no license — rewritten with attribution), accessed 2026-11-13; shuck-before-brute addition 2026-12-03 (TrustedSec, Austin Coontz)"
 ---
 
 # Kerberos bug bounty methodology
@@ -88,6 +88,8 @@ hashcat -m 18200 asrep.txt /usr/share/wordlists/rockyou.txt   # AS-REP  etype 23
 hashcat -m 13100 tgs.txt   /usr/share/wordlists/rockyou.txt   # TGS-REP etype 23
 # AES accounts: 19600/19700 (TGS-REP etype 17/18), 32100/32200 (AS-REP etype 17/18)
 ```
+
+**Shuck before you brute (NT-candidate modes).** Both etype-23 roast targets accept an NT-hash wordlist instead of plaintext candidates: `hashcat -m 35300` (TGS-REP) and `-m 35400` (AS-REP), current hashcat releases. Feed the NT hashes from any [[ntds]] or [[windows-secrets]] dump — a match proves password *reuse* without recovering the plaintext and unlocks pass-the-hash even for effectively unrecoverable passphrases. Two hard limits: AS-REQ pre-auth (7500) has no NT-candidate mode, and etypes 17/18 (AES) derive from the account's AES keys rather than the NT hash, so shucking does not apply there — the AES password modes above are the only lane. Mode table, wordlist sourcing, and references: the hash-shucking supplement in [[ntlm]].
 
 ## Phase 5 — Request and use tickets
 
