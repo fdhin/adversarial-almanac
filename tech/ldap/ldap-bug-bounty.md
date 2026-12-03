@@ -3,11 +3,11 @@ technology: "LDAP (directory-services methodology)"
 kind: bug-bounty-methodology
 audience: ai-agent
 family: directory-services
-version: "1.0"
-last-refresh: "2026-11-19"
+version: "1.1"
+last-refresh: "2026-12-03"
 status: upstream-only
-provenance: "upstream-verified: RFC 4511 (LDAP protocol), RFC 4513 (authentication methods / unauthenticated-bind trap §5.1.2), RFC 4515 (search filters), RFC 2696 (simple paged results control OID 1.2.840.113556.1.4.319); OpenLDAP ldapsearch(1) man page (-x/-D/-w/-ZZ/-E pr= syntax); Microsoft/Broadcom KB 51487 (AD AcceptSecurityContext bind sub-error codes 525/52e/530-533/701/773/775); NetExec wiki (ldap protocol: --asreproast/--kerberoasting/--trusted-for-delegation/--password-not-required/--users/--groups/--bloodhound, -M user-desc/maq/laps/ldap-checker, --query); ropnop/windapsearch + go-windapsearch module READMEs; bloodhound-python (BloodHound.py) usage. Cross-server bind/mining/injection methodology that ties the server-agnostic directory-services approach together; AD-deep surface, filter-injection depth, and ACL writes live in the sibling pages. Accessed 2026-11-19."
-source: "upstream docs (RFCs 4511/4513/4515/2696, OpenLDAP ldapsearch man, NetExec wiki, windapsearch READMEs, Microsoft/Broadcom AD LDAP bind-error KB), accessed 2026-11-19"
+provenance: "upstream-verified: RFC 4511 (LDAP protocol), RFC 4513 (authentication methods / unauthenticated-bind trap §5.1.2), RFC 4515 (search filters), RFC 2696 (simple paged results control OID 1.2.840.113556.1.4.319); OpenLDAP ldapsearch(1) man page (-x/-D/-w/-ZZ/-E pr= syntax); Microsoft/Broadcom KB 51487 (AD AcceptSecurityContext bind sub-error codes 525/52e/530-533/701/773/775); NetExec wiki (ldap protocol: --asreproast/--kerberoasting/--trusted-for-delegation/--password-not-required/--users/--groups/--bloodhound, -M user-desc/maq/laps/ldap-checker, --query); ropnop/windapsearch + go-windapsearch module READMEs; bloodhound-python (BloodHound.py) usage. Cross-server bind/mining/injection methodology that ties the server-agnostic directory-services approach together; AD-deep surface, filter-injection depth, and ACL writes live in the sibling pages. Accessed 2026-11-19; supplement 2026-12-03 — Server 2025 signing-default flip + event-gated enforcement remediation (TrustedSec, Scott Blake; Server 2025 policy verified on Microsoft Learn)."
+source: "upstream docs (RFCs 4511/4513/4515/2696, OpenLDAP ldapsearch man, NetExec wiki, windapsearch READMEs, Microsoft/Broadcom AD LDAP bind-error KB), accessed 2026-11-19; TrustedSec — LDAP Channel Binding and LDAP Signing (Scott Blake) + Microsoft Learn (Server 2025 signing-Enforcement policy), accessed 2026-12-03"
 ---
 
 Companion page: [[ldap|LDAP overview]] — what the protocol is, the bind ladder, and the router logic to the AD surface. This page is the **cross-server bug-bounty methodology**: how you fingerprint a directory, climb its bind ladder, turn a bind response into a credential oracle, mine the tree, and prove it — the same craft against AD, OpenLDAP, and appliance directories. AD-specific attribute surface lives in [[ldap-ad]]; the app-side filter-injection family lives in [[ldap-injection]]; the writes you launch once bound are [[ad-acl]]; roast targets are [[kerberos]]; the relay/capture end is [[ntlm]].
@@ -289,3 +289,34 @@ LDAP is a staple of HTB/Proving-Grounds/OSCP-style AD boxes, almost always in on
 - OWASP — LDAP Injection Prevention Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html
 
 *Methodology compiled 2026-11-19 (claude-opus-4-8). Cross-server bind/mining/injection craft verified against primary sources: RFCs 4511/4513/4514/4515/2696; OpenLDAP ldapsearch(1); Microsoft/Broadcom AD LDAP bind-error documentation (sub-codes 525/52e/530–533/701/773/775); NetExec wiki LDAP modules and flags; ropnop windapsearch + go-windapsearch READMEs; bloodhound-python usage. CVEs older than ~1 year are deliberately absent — the durable product is the bind-ladder, error-oracle, mining, and discipline craft, not patch-gated bugs; AD attribute/ACL depth and filter-injection depth are delegated to [[ldap-ad]], [[ad-acl]], and [[ldap-injection]].*
+
+## Supplement (2026-12-03) — signing posture: the Server 2025 flip and an enforcement-ready remediation
+
+### Server 2025 posture note (extends the Phase 4 `-M ldap-checker` row)
+
+Fresh DC deployments on Server 2025+ require LDAP signing by default (new *Domain controller: LDAP server signing requirements Enforcement* policy; Not Configured = enforced — verified on Microsoft Learn). Practical read for the relay plan: on a Server-2025-native estate a plain unsigned bind is refused at the door, so an [[ntlm]] relay into LDAP dies at the bind — but upgraded and mixed estates preserve their old (typically unenforced) posture, and channel binding remains off unless configured. Report the estate's actual posture from `ldap-checker`, never infer it from the OS version; the 2025 flip only tells you what *newly deployed* DCs enforce.
+
+### Report-grade remediation for signing/channel-binding findings (extends Reporting §5)
+
+The "require LDAPS + LDAP signing + channel binding" line becomes a rollout the customer can actually run (Microsoft guidance + TrustedSec field practice):
+
+1. **Turn on LDAP interface diagnostics first**, on every DC, before touching any policy:
+
+```
+Reg Add HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Diagnostics /v "16 LDAP Interface Events" /t REG_DWORD /d 2
+```
+
+2. **Audit for ~30 days, then read the events.** Signing: Event ID 2889 = a client bound without signing (this event family has existed since Server 2008). Channel binding: set *Domain controller: LDAP server channel binding token requirements* to **When supported**, then watch the "what-if" events (capability added by the August 2023 update) — 3074 = a bind over SSL/TLS that *would have failed* channel-binding-token validation under enforcement, 3075 = a bind over SSL/TLS that provided no channel binding information at all. Quiet logs after the window = safe to enforce.
+3. **Enforce one setting at a time.** Channel binding → **Always**. Signing → old policy *Domain controller: LDAP server signing requirements* = **None** + the new *…Enforcement* policy = **Enabled** (on Server 2025+, Not Configured already means enforced).
+4. **Non-Windows bind clients are the breakage risk.** Windows clients with current updates comply with both settings; channel binding is rare outside the Windows family while LDAP signing is common — inventory appliances, Java applications, and `ldapsearch`-script integrations before flipping either switch.
+
+Severity anchoring is unchanged (Reporting §5 and the ladder below it): unsigned-bind acceptance is the *precondition* — the finding's weight comes from what was proven on top of it (a cleartext credential captured on-path, or a relayed authentication).
+
+### References (Supplement, added 2026-12-03)
+
+- TrustedSec — "LDAP Channel Binding and LDAP Signing" (Scott Blake, 2026-01-29; accessed 2026-12-03) — https://trustedsec.com/blog/ldap-channel-binding-and-ldap-signing
+- Microsoft Learn — Configure LDAP signing by using Group Policy (the Server 2025 *Enforcement* policy and its default) — https://learn.microsoft.com/en-us/windows-server/identity/manage-ldap-signing-group-policy
+- Microsoft KB4034879 — adding the `LdapEnforceChannelBinding` registry entry — https://support.microsoft.com/en-us/help/4034879/how-to-add-the-ldapenforcechannelbinding-registry-entry
+- Microsoft MSRC, CVE-2017-8563 — MITM-forwarded LDAP authentication elevation of privilege, resolved by channel binding — https://msrc.microsoft.com/update-guide/vulnerability/CVE-2017-8563
+
+*Supplement added 2026-12-03: the Server 2025 signing-default flip and an audit-first, event-gated enforcement recipe (2889 / 3074 / 3075 + the NTDS diagnostics registry switch) for the signing/channel-binding remediation line — rewritten from the TrustedSec article (Scott Blake), with the Server 2025 default verified against Microsoft Learn. CVE-2017-8563 appears as one line of historical context for the class, per the standing content-spec exception. Extends the Phase 4 ldap-checker row and Reporting §5; no existing content altered beyond the frontmatter version/source/provenance/last-refresh bump.*
