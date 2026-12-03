@@ -4,9 +4,9 @@ kind: bug-bounty-methodology
 audience: ai-agent
 status: upstream-only
 family: network
-version: "1.1"
-last-refresh: "2026-11-19"
-provenance: "upstream-only; zero corpus evidence by design — handshake mechanics, pivot details, and fixed-release table grounded against Cisco PSIRT cisco-sa-sdwan-rpa2-v69WY2SW and cisco-sa-sdwan-webauth-xr8beuuU plus Rapid7's CVE-2026-20182 analysis and CVE-2026-76504 ETR + rewritten from HackTricks (src/network-services-pentesting/12346-udp-pentesting-cisco-sd-wan-control-plane.md), CC BY-NC 4.0, accessed 2026-11-13. v1.1 supplement (2026-11-19): fabric inventory + port-to-role fingerprints, certificate/serial trust-root handling, DTLS handshake mechanics, vManage web surface (sessions/multitenancy) and the historical auth-bypass lineage (CVE-2021-1284/-1468/-1515/-1302, CVE-2023-20254 — with the correction that CVE-2021-1472/-1473 are Cisco RV Series, not SD-WAN), hardening-read-as-surface, post-access discipline, and CTF/lab notes — grounded against the Cisco Catalyst SD-WAN Hardening Guide (rev 1.1, 2026-02-09), Cisco advisory cisco-sa-sdw-auth-bypass-65aYqcS2 (CVE-2021-1284) and the CVE-2023-20254 record, plus Cisco control-connection troubleshooting doc 222302"
+version: "1.2"
+last-refresh: "2026-12-03"
+provenance: "upstream-only; zero corpus evidence by design — handshake mechanics, pivot details, and fixed-release table grounded against Cisco PSIRT cisco-sa-sdwan-rpa2-v69WY2SW and cisco-sa-sdwan-webauth-xr8beuuU plus Rapid7's CVE-2026-20182 analysis and CVE-2026-76504 ETR + rewritten from HackTricks (src/network-services-pentesting/12346-udp-pentesting-cisco-sd-wan-control-plane.md), CC BY-NC 4.0, accessed 2026-11-13. v1.1 supplement (2026-11-19): fabric inventory + port-to-role fingerprints, certificate/serial trust-root handling, DTLS handshake mechanics, vManage web surface (sessions/multitenancy) and the historical auth-bypass lineage (CVE-2021-1284/-1468/-1515/-1302, CVE-2023-20254 — with the correction that CVE-2021-1472/-1473 are Cisco RV Series, not SD-WAN), hardening-read-as-surface, post-access discipline, and CTF/lab notes — grounded against the Cisco Catalyst SD-WAN Hardening Guide (rev 1.1, 2026-02-09), Cisco advisory cisco-sa-sdw-auth-bypass-65aYqcS2 (CVE-2021-1284) and the CVE-2023-20254 record, plus Cisco control-connection troubleshooting doc 222302. v1.2 enrichment (2026-12-03): top-of-file payout triage + single-request scope discipline, consolidated current-year CVE quick table (CVE-2026-20182/-20127/-76504/-20129/-20224), advisory-derived VULNERABLE/SECURE code pairs for the peering role-check fall-through and the Manager URI-normalization split, the Manager web-UI pre-auth XXE file-read technique, and a coverage-closeout falsifiable-claims section — grounded against Cisco advisories cisco-sa-sdwan-rpa2-v69WY2SW, cisco-sa-sdwan-webauth-xr8beuuU, cisco-sa-sdwan-authbp-qwCX8D4v and cisco-sa-sdwan-mltvnps2-JxpWm7R, NVD CVE-2026-20127/-20129/-20224, and Rapid7/Tenable records, accessed 2026-12-03"
 ---
 
 # Cisco SD-WAN control plane bug-bounty methodology
@@ -14,6 +14,33 @@ provenance: "upstream-only; zero corpus evidence by design — handshake mechani
 Companion overview: [[sd-wan]].
 
 Scope: the vdaemon DTLS peering service on UDP 12346, the NETCONF pivot on TCP 830, and the Manager HTTPS API authentication path. Fabric exploitation beyond these primitives (OMP route injection, policy pushes) is post-access network engineering.
+
+## Where the money is (triage priority)
+
+Six classes carry essentially all the payout on a Cisco SD-WAN target; everything else is hardening-grade. Work them in this order on a fresh fabric, after the S1 inventory has told you which component you are looking at.
+
+| Priority | Class | Where it lives | Verified anchor | Typical severity |
+|---|---|---|---|---|
+| 1 | Peering-handshake / role-claim bypass (pre-auth fabric join) | vdaemon DTLS, UDP 12346 — Phase 1 | CVE-2026-20182, CVE-2026-20127 | Critical (CVSS 10.0, network takeover) |
+| 2 | Manager API authentication bypass (unauth → admin/netadmin) | Manager HTTPS `/dataservice` + `/j_security_check` — Phase 3 | CVE-2026-76504, CVE-2026-20129 | Critical (CVSS 9.8) |
+| 3 | Manager web-UI pre-auth read (XXE → arbitrary file read) | Manager HTTPS web UI — enrichment supplement | CVE-2026-20224 | High (CVSS 8.6) |
+| 4 | Trust-root / certificate-validation weakness | cert chain + authorized-serial handling — S2 | the invariant CVE-2026-20182 broke | Critical (forge fabric membership) |
+| 5 | Multitenant isolation / session-context break | Manager web/API tenant context — S4 | CVE-2023-20254 class | High (cross-tenant) |
+| 6 | NETCONF pivot exposure | TCP 830 reachable off the Manager path — Phase 2, S6 | — | High (config read/write) |
+
+The through-line: on this fabric, **authentication *is* authorization** — a peer that completes the handshake inherits routing authority for the whole overlay, and an unauthenticated request that slips past the Manager's login rule arrives as `admin`. There is no second ownership check behind the first gate, which is exactly why every top finding is a single broken gate, not a chain. The deeper, inventory-oriented version of this table (seven rows, keyed to component and port) is in the S1 supplement; this one is the payout-ordered headline that comes first on a new target.
+
+## Scope and engagement discipline
+
+These are tier-0 routing components: a mistake here reroutes or blackholes production traffic across real sites, so the discipline is stricter than a web target because the blast radius is a network, not an app. Every technique below is single-request, low-volume, evidence-first.
+
+- **One handshake, not a flood.** Phase 1 is proven by *one* completed DTLS handshake that reaches the authenticated-peer state. Do not script repeated peering attempts against a live controller — a storm of half-open DTLS sessions is a DoS against the fabric's brain.
+- **One request for the API and file-read bypasses.** CVE-2026-76504 (Phase 3) and CVE-2026-20224 (enrichment supplement) each prove out in a single request; there is no reason to iterate encodings or file paths at volume against production. Capture the one that works.
+- **Never brute the Manager login.** `/j_security_check` is a Spring Security form-login; credential stuffing or lockout testing against a production Manager is both noisy and outside this methodology — the auth-bypass CVEs are the way in, not guessing.
+- **Do not port-scan the fabric interior.** The S1 sweep is a handful of known control ports against hosts you were authorized to touch — not an nmap sweep of the management VLAN or the OMP-reachable site ranges.
+- **Reads only, once you are in.** The S5 rule is absolute: prove access, never push OMP routes or `<edit-config>`. The impact narrative is carried by the access you hold, not by exercising it.
+
+State-changing or destructive actions — any OMP/policy push, any `<edit-config>`, any use of an injected key for lateral movement — are explicitly out of scope and gated behind the lab (S7), never the live target.
 
 ## Phase 0 — Identify the control plane
 
@@ -24,11 +51,30 @@ nmap -sT -p22,830 198.51.100.10
 
 UDP 12346 open marks a controller (or manager/validator) even without a handshake; TCP 830 marks the NETCONF service that becomes the pivot target after a peering compromise. DTLS does not banner — confirmation requires handshake-capable tooling or the authenticated paths below. Distinguish which component you have (Controller vs Manager vs Validator) before applying version tables: the Manager additionally exposes the HTTPS API surface.
 
+**Expected output and the decision it drives.** `nmap -sU` reports UDP 12346 as `open` or `open|filtered` — UDP's ambiguity means `open|filtered` on a host you believe is a control component is still a positive; the next step (full S1 port set, then a handshake) resolves it, so do not discard it. The branch at the end of Phase 0 is binary and determines everything downstream:
+
+- **TCP 443 answering a login page / `/j_security_check` ⇒ Manager** → run Phase 3 (API bypass) and the enrichment-supplement XXE check, then S4 (sessions/multitenancy). The full fingerprint set lives in S1.
+- **Control ports up, no web surface ⇒ Controller or Validator** → Phase 1 is the surface; 443 does not apply, so an API probe here is a wasted request against a box with no web stack.
+
+Applying a Manager version table to a Validator, or an API probe to a controller, muddies evidence and burns requests — the S1 inventory step exists precisely to make this call before you send a technique.
+
+**Evidence to capture at Phase 0:** the raw `nmap` lines for the UDP/TCP port set, the exact per-host open ports, and (for a suspected Manager) the 443 response line plus any `JSESSIONID`/`X-XSRF-TOKEN`/`/dataservice` tells from S1 — this is your baseline, recorded verbatim, that every later finding is diffed against.
+
 ## Phase 1 — Peering-handshake bypass class (CVE-2026-20127 / CVE-2026-20182)
 
 The verified mechanics, from the vendor advisory and the disclosing researchers' analysis: the peer exchange is DTLS handshake → CHALLENGE (message type 8) → CHALLENGE_ACK (type 9) → CHALLENGE_ACK_ACK (type 10). In the vulnerable builds the DTLS layer accepted any certificate — the certificate-verification failure was logged but the session proceeded — and the real authorization happened in `CHALLENGE_ACK` handling, where the **claimed device role** is verified. CVE-2026-20182 (CVSS 10.0, CWE-287): the verification function had no branch for the vHub role claim, and execution fell through to marking the peer authenticated — so an attacker completed DTLS with any certificate, claimed vHub, said hello, and transitioned to an UP authenticated peer. CVE-2026-20127 was an earlier, distinct flaw in the same service, exploited in the wild since February 2026.
 
 Authorized validation: work from the published analysis and PoC tooling against a disposable lab target of the exact affected train, and require evidence of the authenticated-peer state or the post-pivot artifact (below) before reporting — a timeout or a closed DTLS session is not a finding. The hunt pattern generalizes to any proprietary control plane: attacker-controlled role selection, missing default-deny branches, pre-auth handshake messages.
+
+**Precondition:** UDP 12346 reachable (Phase 0) on a component whose train matches the affected list for CVE-2026-20182 / CVE-2026-20127. On a live engagement you confirm *reachability and version exposure* only; the handshake itself runs in the lab (S7) unless the program explicitly authorizes it against production.
+
+**Decision point — what separates a finding from noise, in three outcomes of one handshake attempt:**
+
+- **Session closes / `DHSTMO`-equivalent timeout after you present an untrusted certificate** → certificate validation is fatal; secure behavior; *not* a finding. Stop.
+- **Handshake completes but the peer never transitions to UP / authenticated** → the DTLS layer let you in but the role check held; record it as a hardening observation (cert validation weak, S2/S3), not a bypass.
+- **Peer transitions to UP / authenticated after an untrusted cert + a role claim the server does not verify** → this is the bypass. The authenticated-peer state is the minimum proof; the appended-`authorized_keys` artifact (Phase 2) is the stronger one.
+
+**Evidence to capture:** the certificate you presented (self-signed/untrusted), the role you claimed, the CHALLENGE/CHALLENGE_ACK/CHALLENGE_ACK_ACK exchange (types 8/9/10) as captured on the wire, and the authenticated-peer / connection-UP state — plus, from an authorized on-box vantage, a `show sdwan control connections` row for your peer and any `CRTVERFL`-then-UP sequence in the vdaemon log (the logged-not-enforced tell, S2). A timestamp on each. Do not proceed to OMP operations — the peer state *is* the finding (S5).
 
 ## Phase 2 — Post-pivot: authorized_keys and NETCONF as vmanage-admin
 
@@ -52,6 +98,17 @@ Host: manager.example.com
 Validation discipline: preserve the raw request target byte-for-byte, and require a usable authenticated session or a successful protected API call as evidence — a 200 from the login handler alone proves nothing. This is the raw-vs-normalized URI authorization-bypass pattern: test every auth-rule boundary with encoded variants of ordinary characters, not just the documented ones.
 
 Fixed releases (vendor/ETR table): 20.9 → 20.9.10.1, 20.12 → 20.12.8.2, 20.15 → 20.15.6.1, 20.18 → 20.18.4.1, 26.1 → 26.1.2.1, 26.2 → 26.2.1; earlier trains must migrate. Exploited in the wild, CISA KEV-listed with an emergency remediation window — version-gate any Manager you can reach.
+
+**Precondition:** a Manager identified on 443 (Phase 0 / S1), not a Controller or Validator — this bug is the HTTPS login surface, which only the Manager exposes.
+
+**Expected output and the decision it drives.** The login handler normally answers an unauthenticated `POST /j_security_check` with a redirect to the login page or a 401. The tell is *divergence*: the encoded-target request (`POST /%6a_security_check`) returning a session cookie or a 200 where the plain `/j_security_check` did not. But the cookie alone is the trap the vendor flagged — **a 200 from the login handler proves nothing on its own.** The decision:
+
+- **Encoded target → same redirect/401 as the plain target** → the auth rule normalized before matching; secure; not a finding.
+- **Encoded target → a session established, *and* that session then drives a protected `/dataservice` call that a plain unauthenticated request is refused** → confirmed bypass. The protected-call success, not the login response, is the proof.
+
+**Second Manager API bypass to gate in the same pass:** CVE-2026-20129 (advisory cisco-sa-sdwan-authbp-qwCX8D4v, CVSS 9.8, CWE-287) is a *distinct* improper-authentication flaw in the Manager's API user authentication that lands an unauthenticated caller at the `netadmin` role; Manager trains 20.18 and later are not affected. It is a different bug on the same login surface, so a Manager patched for CVE-2026-76504 is not necessarily patched for it — version-gate both (enrichment-supplement CVE table).
+
+**Evidence to capture:** the raw request line byte-for-byte (the encoding is the finding — any normalization in your capture destroys it), the response establishing the session, the follow-up protected `/dataservice` request and its authorized response, and the account/role the session resolved to. Timestamps throughout. One request per step; do not iterate encodings at volume against production (scope discipline, above).
 
 ## Phase 4 — Detection and log review
 
@@ -261,3 +318,112 @@ What differs CTF vs. bounty: in a CTF the foothold *is* the goal — the NETCONF
 - Rapid7, CVE-2026-20182 analysis (vdaemon DTLS / vHub role fall-through) — https://www.rapid7.com/blog/
 
 *Supplement drafted 2026-11-19 (claude-opus-4-8); every CVE and port fact re-verified against the primary Cisco advisories, the Cisco Catalyst SD-WAN Hardening Guide rev 1.1, and Cisco troubleshooting doc 222302 at the URLs above. Correction of record: CVE-2021-1472/-1473 are Cisco RV-Series router flaws, not SD-WAN; the vManage-era auth bypass is CVE-2021-1284.*
+
+---
+
+## Supplement — enrichment to the field standard (added 2026-12-03)
+
+*Source: external research round (December 2026), re-verified against primary Cisco advisories and NVD/Rapid7/Tenable records at the URLs in the enrichment References below. This supplement adds the consolidated current-year CVE quick table, the two code-level failure shapes behind the headline bypasses, the Manager web-UI pre-auth file-read technique, and the coverage-closeout discipline; the top-of-file payout triage and scope-discipline sections, and the per-phase deepening of Phases 0/1/3, were added in the same pass. Nothing above was rewritten.*
+
+### Verified CVE quick table (current-year weighted)
+
+All five rows are 2026 Cisco Catalyst SD-WAN advisories; the three marked ITW/KEV are the ones to version-gate first. Component names follow the rebrand (Manager = vManage, Controller = vSmart, Validator = vBond). The pre-2026 lineage — the 2021 vManage cluster (CVE-2021-1284 and siblings) and the CVE-2023-20254 tenant-isolation bug — is the historical context, already tabled in S4; one line of it is enough on a modern target, and it is there to match a reachable Manager's train against the *class*, not to re-hunt decade-old bugs.
+
+| Component | CVE | Advisory | Class / technique | Severity | Status |
+|---|---|---|---|---|---|
+| Controller / Manager | CVE-2026-20182 | cisco-sa-sdwan-rpa2-v69WY2SW | vdaemon DTLS peering role-claim fall-through (vHub); pre-auth fabric join (Phase 1) | CVSS 10.0, CWE-287 | Exploited ITW, CISA KEV |
+| Controller | CVE-2026-20127 | cisco-sa-sdwan-rpa-EHchtZk | Earlier, distinct peering-auth bypass in the same vdaemon service (Phase 1) | CVSS 10.0 | Exploited ITW since Feb 2026 |
+| Manager | CVE-2026-76504 | cisco-sa-sdwan-webauth-xr8beuuU | URI-encoding confusion (CWE-177) on `/j_security_check`; unauth → admin (Phase 3) | CVSS 9.8 | Exploited ITW, CISA KEV |
+| Manager | CVE-2026-20129 | cisco-sa-sdwan-authbp-qwCX8D4v | Improper authentication in API user auth; unauth → netadmin. Not affected: 20.18+ (Phase 3) | CVSS 9.8, CWE-287 | — |
+| Manager | CVE-2026-20224 | cisco-sa-sdwan-mltvnps2-JxpWm7R | Unauthenticated XXE in the web UI → arbitrary file read (below) | CVSS 8.6 (XXE) | PoC public |
+
+**Two distinct Manager API bypasses shipped in 2026** — CVE-2026-20129 (February, improper auth, → `netadmin`) and CVE-2026-76504 (September, URI-encoding, → `admin`). They are different bugs on the same login surface; a Manager patched for one is not necessarily patched for the other, so gate on both advisory trains. Both land an *unauthenticated* caller at a privileged role — the "authentication is authorization" property in the headline triage, made concrete.
+
+### Code-level failure shapes behind the headline bypasses
+
+The Controller is a proprietary binary and the Manager is closed Java — the pairs below are **reconstructions of the documented failure mode from the advisories, not vendor source**. They exist to anchor the remediation half of a report in the actual defect, the way a web finding points at the vulnerable handler.
+
+**Peering role check — the CVE-2026-20182 fall-through (Phase 1):**
+
+```python
+# VULNERABLE (reconstructed shape) — role switch with no default-deny branch
+def authorize_peer(challenge_ack):
+    role = challenge_ack.claimed_role            # attacker-chosen, pre-auth
+    if role == "controller":
+        return verify_controller(challenge_ack)
+    elif role == "edge":
+        return verify_edge(challenge_ack)
+    # no branch for the vHub role claim -> execution falls through
+    return mark_peer_authenticated(challenge_ack)  # reached for any unhandled role
+
+# SECURE — default-deny; an unknown/unverified role never reaches "authenticated"
+ROLE_VERIFIERS = {"controller": verify_controller, "edge": verify_edge, "vhub": verify_vhub}
+
+def authorize_peer(challenge_ack):
+    verifier = ROLE_VERIFIERS.get(challenge_ack.claimed_role)
+    if verifier is None or not verifier(challenge_ack):
+        drop_and_log(challenge_ack)              # the failure is FATAL, not advisory
+        return False
+    return mark_peer_authenticated(challenge_ack)
+```
+
+The two defects compose: the DTLS certificate-verification failure was non-fatal (logged `CRTVERFL`, the session proceeded — S2/S3), so authority collapsed onto the role check, and the role check had no default-deny branch for the vHub claim. Secure requires *both* — a bad client certificate terminates the handshake, **and** every role value the server does not recognize is denied.
+
+**Manager login gate — the CVE-2026-76504 raw-vs-decoded split (Phase 3):**
+
+```python
+# VULNERABLE — the auth rule matches the RAW target; the dispatcher matches the DECODED path
+if raw_target == "/j_security_check":            # exact-string guard, pre-decode
+    require_authentication()
+dispatch(url_decode(raw_target))                 # "/%6a_security_check" -> "/j_security_check"
+# raw != decoded, so the guard is skipped but the handler still runs -> unauth reaches admin
+
+# SECURE — normalize ONCE, then make both decisions on the same canonical representation
+path = canonicalize(url_decode(raw_target))      # decode + collapse, one representation
+if path == "/j_security_check":
+    require_authentication()
+dispatch(path)
+```
+
+The class generalizes (S3/S4 call it the raw-vs-normalized pattern): wherever an authorization rule and a dispatcher each parse the request target independently, any transformation one applies and the other does not — percent-encoding, path collapsing, case-folding, trailing bytes — is a candidate bypass. Probe every auth-rule boundary with encoded variants of ordinary characters, and in a report point at **normalize-once-then-decide** as the fix.
+
+### Manager web-UI pre-auth file read (CVE-2026-20224)
+
+A third Manager primitive, distinct from the two login bypasses: the web UI parses attacker-supplied XML without disabling external entities (XXE), so an *unauthenticated* request reads arbitrary files off the appliance. PoC code went public shortly after the May 2026 disclosure (advisory cisco-sa-sdwan-mltvnps2-JxpWm7R). This is the SD-WAN instance of "a crafted input reaches an unsafe sink" — the sink is the XML parser, and the parser is pre-auth.
+
+- **Precondition:** a Manager reachable on 443 (the S1 fingerprint) whose train predates the fixed release in the advisory. Controllers and Validators do not expose this surface.
+- **Technique:** submit XML carrying an external-entity declaration to the web-UI XML-parsing endpoint and observe whether a declared entity resolves into the response. Prove it with a **harmless in-scope target** — a non-sensitive version or config file — not a credential store.
+- **Decision point:** entity resolved and its content reflected → confirmed unauthenticated file read; entity stripped / request rejected → the parser disables external entities (secure). A 500 alone is inconclusive; the resolved content is the proof.
+- **Discipline:** one request. Reading `/etc/passwd`-grade files or iterating paths to "prove impact harder" exfiltrates more than the finding needs — the one resolved benign entity *is* the proof.
+- **Evidence:** the exact XML sent, the response showing the resolved entity, the file path chosen, and a timestamp.
+
+### Coverage closeout — falsifiable claims
+
+Frame SD-WAN coverage as claims you tried to *disprove*. For each, record the method, the single probe, the result, and the boundary you did not cross — so any residual-risk line is honest about what only the owner can close from inside. A claim you attacked and could not break is evidence; a checklist you ticked is not.
+
+| Claim you tried to prove | Rejected (secure) if |
+|---|---|
+| An untrusted certificate completes the peering handshake to an authenticated-peer state | the DTLS session tears down (or times out) once a bad client cert is presented — step (1) is fatal (S2/S3) |
+| A claimed-but-unverified device role reaches "authenticated" | every role value you can claim lands in default-deny; no CHALLENGE_ACK fall-through (Phase 1) |
+| An unauthenticated request reaches the Manager API as a privileged user | `/j_security_check` enforces auth under every encoded/normalized variant of the target, and the API auth path admits no unauth caller (Phase 3; CVE-2026-76504, CVE-2026-20129) |
+| An unauthenticated request reads files off the Manager | the web UI rejects external-entity XML (CVE-2026-20224) |
+| NETCONF on 830 answers from outside the Manager path | 830 is reachable only from the Manager IP (S6) |
+| A tenant-A session reaches tenant-B resources | the tenant-context token / `VSessionId` is bound to the session; the swap is refused (S4; CVE-2023-20254 class) |
+| A control/admin port is internet-reachable | 12346 / 22 / 443 / 830 are filtered to fabric-internal ranges (S6) |
+
+The claims you generally **cannot** close from outside: whether the controller internally logs `CRTVERFL`-then-proceeds (needs on-box vdaemon log review, S2), and whether a patched-but-previously-compromised system still carries injected keys/accounts (needs `request admin-tech` review, Phase 2 / S5). Name both as owner-side actions in the report, not as application properties you verified.
+
+### References (enrichment pass)
+
+- Cisco, SD-WAN Controller Authentication Bypass (CVE-2026-20182), cisco-sa-sdwan-rpa2-v69WY2SW — https://www.cisco.com/c/en/us/support/docs/csa/cisco-sa-sdwan-rpa2-v69WY2SW.html
+- Rapid7, CVE-2026-20182 technical analysis (vdaemon DTLS / vHub role fall-through) — https://rapid7.com/blog/post/ve-cve-2026-20182-critical-authentication-bypass-cisco-catalyst-sd-wan-controller-fixed/
+- Tenable, CVE-2026-20182 — https://www.tenable.com/cve/CVE-2026-20182
+- NVD, CVE-2026-20127 — https://nvd.nist.gov/vuln/detail/CVE-2026-20127
+- Cisco, SD-WAN Manager API auth bypass (CVE-2026-76504), cisco-sa-sdwan-webauth-xr8beuuU — https://www.cisco.com/c/en/us/support/docs/csa/cisco-sa-sdwan-webauth-xr8beuuU.html
+- NVD, CVE-2026-20129 (Manager API improper authentication → netadmin) — https://nvd.nist.gov/vuln/detail/CVE-2026-20129
+- Cisco advisory cisco-sa-sdwan-authbp-qwCX8D4v (CVE-2026-20129) — https://www.cisco.com/c/en/us/support/docs/csa/cisco-sa-sdwan-authbp-qwCX8D4v.html
+- NVD, CVE-2026-20224 (Manager web-UI XXE → file read) — https://nvd.nist.gov/vuln/detail/CVE-2026-20224
+- Cisco advisory cisco-sa-sdwan-mltvnps2-JxpWm7R (CVE-2026-20224 and related Manager fixes) — https://www.cisco.com/c/en/us/support/docs/csa/cisco-sa-sdwan-mltvnps2-JxpWm7R.html
+- CISA Known Exploited Vulnerabilities catalog (CVE-2026-20182, CVE-2026-76504) — https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+
+*Enrichment drafted 2026-12-03 (claude-opus-4-8); CVE-2026-20182/-20127/-76504/-20129/-20224 re-verified against the Cisco advisories and NVD/Rapid7/Tenable records above, accessed 2026-12-03. The two code pairs are advisory-derived reconstructions of the failure modes, not vendor source. No existing section was altered; all additions are new sections or appended paragraphs.*
