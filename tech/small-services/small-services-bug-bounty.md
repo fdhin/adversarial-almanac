@@ -4,9 +4,9 @@ kind: bug-bounty-methodology
 audience: ai-agent
 status: upstream-only
 family: legacy-network
-version: "1.1"
-last-refresh: "2026-11-19"
-provenance: "upstream-only; zero corpus evidence by design — query formats and tool flags grounded against RFC 1413, nmap nsedoc (auth-owners, whois-domain/whois-ip incl. whodb argument semantics), and CERT CA-1996-01 for the echo/chargen storm + rewritten from HackTricks (src/network-services-pentesting/43-pentesting-whois.md, 113-pentesting-ident.md, 7-tcp-udp-pentesting-echo.md), CC BY-NC 4.0, accessed 2026-11-13. v1.1 supplement (2026-11-19) widens the trio into the classic small-services family (chargen/daytime/qotd reflection siblings with measured BAFs), deepens ident trust-chain and whois/RDAP recon craft; amplification factors verified against US-CERT TA14-017A and NCSC-IE advisories — see Supplement block"
+version: "1.2"
+last-refresh: "2026-12-03"
+provenance: "upstream-only; zero corpus evidence by design — query formats and tool flags grounded against RFC 1413, nmap nsedoc (auth-owners, whois-domain/whois-ip incl. whodb argument semantics), and CERT CA-1996-01 for the echo/chargen storm + rewritten from HackTricks (src/network-services-pentesting/43-pentesting-whois.md, 113-pentesting-ident.md, 7-tcp-udp-pentesting-echo.md), CC BY-NC 4.0, accessed 2026-11-13. v1.1 supplement (2026-11-19) widens the trio into the classic small-services family (chargen/daytime/qotd reflection siblings with measured BAFs), deepens ident trust-chain and whois/RDAP recon craft; amplification factors verified against US-CERT TA14-017A and NCSC-IE advisories — see Supplement block. v1.2 enrichment (2026-12-03) adds a where-the-money-is triage table, VULNERABLE/SECURE code pairs for the whois custom gateway and ident-trusting consumers, a current-year CVE quick table (Arm Whois CVE-2018-25427/25423, VulnCheck-published 2026 — whois-client parsing RCE/DoS), the rogue/stale whois-server class named to its anchor case (watchTowr .mobi 2024, ICANN rogue-WHOIS notice 2025, phpWHOIS CVE-2015-5243), a coverage-closeout falsifiable-claims section, and a consolidated References trail; current-year chargen/qotd abuse corroborated against A10 Networks 2026 DDoS telemetry — see Supplement 2 and References"
 ---
 
 # Small services bug-bounty methodology
@@ -14,6 +14,23 @@ provenance: "upstream-only; zero corpus evidence by design — query formats and
 Companion overview: [[small-services]].
 
 Scope: whois (43/tcp), ident (113/tcp), echo (7/tcp+udp) — enumeration, the custom-gateway injection surface, trust-oracle abuse, and reflection/amplification. Related units: [[r-services]] for the protocols that consumed ident, [[finger]] for the sibling user-disclosure service, [[memcached]] for the modern reflection family.
+
+## Where the money is (triage priority)
+
+The stock daemons are nearly inert; the payouts cluster where a *custom gateway*, a *consumer that trusts the protocol*, or an *internet-reachable UDP amplifier* turns a trivial service into real impact. Work this list top-down on a fresh target.
+
+| Priority | Class | Typical small-services shape | Typical bounty severity |
+|---|---|---|---|
+| 1 | Backend injection in a custom whois gateway | whois port fronting a DB/LDAP/shell/HTTP API; the client's query line reaches the backend unescaped | High–Critical |
+| 2 | Rogue/stale whois server → client-side parse RCE | an expired `refer:` or hard-coded whois hostname is attacker-registerable; a malicious server response overflows or `eval`s the dependent client | High–Critical |
+| 3 | ident trust-chain consumption | an MTA, IRC network, or proxy that treats the forgeable 113 username as authentication or as an audit identity | Medium–High |
+| 4 | whois-derived output rendered into a web frontend | stored XSS / parser / template-eval bug downstream of unsanitized whois text | Medium–High |
+| 5 | UDP reflection/amplification (chargen 19, qotd 17) | an internet-reachable diagnostic UDP service usable as a measured DDoS reflector | Low–Medium (third-party harm; higher on infra) |
+| 6 | ident username + OS harvest | `auth-owners` / `ident-user-enum` → service-account names and OS tag feeding cross-service credential attacks | Low–Medium (enabler) |
+| 7 | whois/RDAP recon pivots | reverse-whois and nameserver clustering expand the in-scope estate before any exploit | Info–Low (enabler) |
+| 8 | time (37) / daytime (13) disclosure | host-clock / uptime oracle that also confirms the whole diagnostic set is enabled | Info |
+
+Rows 1–4 are code-level failure modes in something the stock RFC never specified — they carry the real severity. Rows 5–8 are configuration and recon: 5 is the reportable product on internet-facing programs (see S.2–S.3), 6–8 are supporting intelligence.
 
 ## Phase 0 — Fingerprint the trio
 
@@ -43,9 +60,36 @@ whois -h 198.51.100.10 -p 43 "a') or 1=1#"
 
 Do not stop at SQL — internal deployments proxy to LDAP directories, shell wrappers around lookup tools, or HTTP APIs. Fuzz for SQL injection, LDAP injection, delimiter abuse, long strings, and malformed UTF-8/control characters. The protocol is trivial; the dangerous part is the glue.
 
+The code-level failure mode is a query builder that interpolates the raw whois line into a backend statement. The whois line is a single CRLF-terminated string the client fully controls — it was never a safe lookup key:
+
+```python
+# VULNERABLE — the gateway interpolates the client's query line into backend SQL
+def handle_whois(query: str) -> str:          # query = the client's CRLF-terminated line
+    row = db.execute(f"SELECT record FROM objects WHERE name = '{query}'")
+    return (row or "No match") + "\r\n"
+    # client sends:  a') UNION SELECT secret FROM users--   -> backend dump
+
+# SECURE — the line is an opaque lookup key: charset-validate, then parameterize
+import re
+VALID_OBJECT = re.compile(r"[A-Za-z0-9.:_/-]{1,253}")   # domain / IP / CIDR / ASN charset
+
+def handle_whois(query: str) -> str:
+    key = query.strip()
+    if not VALID_OBJECT.fullmatch(key):
+        return "Malformed query\r\n"
+    row = db.execute("SELECT record FROM objects WHERE name = %s", (key,))
+    return (row or "No match") + "\r\n"
+```
+
+Evidence to capture: the benign query and its response, then the single injection probe and its response side-by-side — a differential (extra rows, an SQL/LDAP error string, a timing swing on a `SLEEP()`-style payload) is the proof. One probe per backend hypothesis, not a fuzzing flood against a production registry.
+
 ### Rogue and stale whois servers
 
 Where a registry or tool's whois hostname expires, an attacker can register it and serve answers to every client still configured to ask — published research demonstrated registering an expired whois hostname cheaply and pivoting its responses into code execution and administrative access in dependent tooling. When you find a private or legacy whois service, check whether its `refer:` values, banners, or TLD mappings point at expired or attacker-registerable domains, and treat whois-derived output rendered into web frontends as attacker-controllable text (stored XSS, parser and eval bugs downstream).
+
+**The anchor case (name it in the report).** In 2024, watchTowr registered the lapsed `.mobi` registry whois hostname (`whois.dotmobiregistry.net`, abandoned when the registry moved to `whois.nic.mobi`) for ~$20 and received ~2.5M queries from 135,000+ systems — registrars, security vendors, and certificate authorities that still hard-coded the old address instead of resolving it from IANA's bootstrap. Two blast radii fell out: CAs doing whois-based email validation would have accepted certificates for arbitrary `.mobi` domains, and clients parsing the rogue server's responses were exploitable — a crafted whois record drives arbitrary PHP execution in the old phpWHOIS library (CVE-2015-5243). ICANN's 2025 rogue-WHOIS notice formalized the class and pushes RDAP as the fix. The reusable finding: any tool with a **hard-coded** whois server (not IANA-bootstrapped) whose host is NXDOMAIN or registerable is a supply-chain foothold against every one of its users.
+
+**Client-side parse RCE is live, not historical.** The flip side of the rogue server is the client that trusts its bytes. whois clients parse attacker-controlled server responses with no bound — Arm Whois 3.11 (a Windows whois utility) takes an oversized server/field value straight into a stack buffer and overwrites the SEH for remote code execution (CVE-2018-25427, CVSS 9.8, public exploit), with a DoS sibling (CVE-2018-25423) — both **published in 2026** by VulnCheck. When a target's own tooling or a bundled client fetches whois from a host you can influence (rogue server, MITM, or a gateway that re-queries upstream), the response is an input surface, not just data. Capture the exact client build and whether it bootstraps from IANA or hard-codes its server — that one fact decides whether the rogue-server chain is reachable.
 
 ## Phase 2 — ident (113/tcp): the trust oracle
 
@@ -56,7 +100,26 @@ printf '445, 43218\r\n' | nc -vn 198.51.100.10 113
 # 445, 43218 : USERID : UNIX : svc-backup
 ```
 
-Sweep every open TCP port — nmap's `auth-owners` NSE does exactly this and annotates each open port with the owning account (`nmap -sV -sC 198.51.100.10` includes it in the default/safe sets); the standalone `ident-user-enum` tool takes a host and port list and prints one username per port. The output is a username harvest for password guessing against everything else — service accounts like `svc-backup` above are the high-value rows. Trust-oracle framing: RFC 1413's own security considerations state ident is unauthenticated, forgeable, and not an authorization mechanism — yet the r-services lineage and older mail daemons consumed it as a secondary trust signal (see [[r-services]]), and misconfigurations that still do are findings in themselves.
+Sweep every open TCP port — nmap's `auth-owners` NSE does exactly this and annotates each open port with the owning account (`nmap -sV -sC 198.51.100.10` includes it in the default/safe sets); the standalone `ident-user-enum` tool takes a host and port list and prints one username per port. The output is a username harvest for password guessing against everything else — service accounts like `svc-backup` above are the high-value rows. Trust-oracle framing: RFC 1413's own security considerations state ident is unauthenticated, forgeable, and not an authorization mechanism — yet the r-services lineage and older mail daemons consumed it as a secondary trust signal (see [[r-services]]), and misconfigurations that still do are findings in themselves. This is not purely historical: thelounge (a modern IRC client's identd path) disclosed every local username over 113 when it ignored the connection's addresses (GHSA-g49q-jw42-6x85, 2024) — the same forgeable-identity surface in current software.
+
+The code-level failure mode is a consumer that authorizes on the ident reply. The connecting *client* runs its own identd and returns any string it likes, so any `if ident_username in TRUSTED` is attacker-controlled:
+
+```python
+# VULNERABLE — authorizes on the forgeable 113 reply as if it were authentication
+def on_connect(sock):
+    user = ident_lookup(sock.getpeername(), sock.getsockname())  # 113/tcp query
+    if user in TRUSTED_USERS:        # client runs its own identd -> user is attacker-chosen
+        grant_relay(sock)            # forged audit trail + trust bypass
+
+# SECURE — ident is advisory only: log it, never gate on it
+def on_connect(sock):
+    ident = ident_lookup(sock.getpeername(), sock.getsockname())
+    log.info("peer ident (unverified, forgeable per RFC 1413): %s", ident)
+    if not authenticate(sock):       # real auth: credentials / mTLS / token
+        reject(sock)
+```
+
+To prove the finding, show the *same* connection attributed to two different forged usernames (run two identd responses) and a trust/attribution decision that followed each — that differential is the report, not the mere presence of port 113.
 
 ## Phase 3 — echo (7/tcp+udp): reflection and the packet storm
 
@@ -281,3 +344,67 @@ Evidence hygiene mirrors the rest of this methodology: capture the two packets a
 - AWS, *UDP reflection attacks* (amplification-factor definition, affected protocols) — https://docs.aws.amazon.com/whitepapers/latest/aws-best-practices-ddos-resiliency/udp-reflection-attacks.html
 
 *Supplement drafted 2026-11-19 (claude-opus-4-8); amplification factors verified against US-CERT TA14-017A and NCSC-IE advisories, ident trust-chain and RDAP behaviour against RFC 1413 and RFC 9082/9083/9224/9537, reverse-whois tradecraft against DomLink and vendor reverse-WHOIS documentation. Targets are illustrative (example.com, 198.51.100.0/24); every technique assumes an authorized program and single-packet, non-spoofed testing.*
+
+---
+
+## Supplement 2 — current-year advisories, CVE quick table, and coverage (added 2026-12-03)
+
+*Source: external research against NVD, VulnCheck/PT SWARM advisories, the watchTowr `.mobi` writeup, ICANN's rogue-WHOIS notice (2025), GitHub Security Advisories, and A10 Networks' May-2026 DDoS telemetry. This block adds the standard closeout furniture — a verified CVE table weighted to current-year advisories, a noise/scope recap, and a falsifiable-claims coverage matrix. Nothing above was rewritten.*
+
+### S2.1 — Verified CVE quick table (weighted to current-year)
+
+Small services generate few CVEs because the stock daemons barely parse — so the ones that exist land on **clients** (which parse untrusted server bytes), on **identd implementations**, and on the **gateways/libraries** wrapped around the protocols. The reflection findings have **no CVE**: chargen/qotd amplification is a configuration property, corroborated as still-abused by 2026 telemetry, not an advisory.
+
+| Component | CVE / advisory | Problem (attacker view) | Note |
+|---|---|---|---|
+| Arm Whois 3.11 (Windows whois client) | CVE-2018-25427 | Stack buffer overflow (CWE-121): oversized IP/domain/server-response value overwrites the SEH → RCE; crafted input >658 bytes, public exploit | **VulnCheck-published 2026** despite the 2018 ID; CVSS 9.8 — the client-side-RCE half of the rogue-server class |
+| Arm Whois 3.11 | CVE-2018-25423 | Oversized input → crash (DoS) | **VulnCheck-published 2026**; CVSS ~6.9 |
+| phpWHOIS | CVE-2015-5243 | Arbitrary PHP execution via a crafted WHOIS record parsed by the library | Old, one-line: the concrete RCE a rogue whois server exercises against dependents (watchTowr `.mobi`) |
+| GNU whois (client) | CVE-2003-0709 | Buffer overflow via a long option; reachable when the client is called from CGI | Old, one-line: whois clients parse untrusted server/arg bytes with historically weak bounds |
+| thelounge (IRC, identd path) | GHSA-g49q-jw42-6x85 | identd discloses all local usernames/idents on 113 when it ignores the connection's addresses | 2024: the ident info-leak/forgeability class, alive in current software |
+| ident2 / TinyIdentD (the daemon itself) | CVE-2004-0408 / CVE-2007-2711 | Stack overflow in the identd via 113/tcp | Old, one-line: an exposed identd is itself attack surface, not just an oracle |
+
+Technique the current-year rows define: **a whois client is an input surface.** Wherever a target's tooling or a bundled client fetches whois from a host you can influence — a rogue/stale server (Phase 1), an on-path position, or a gateway that re-queries upstream — the response is attacker-controllable and the Arm Whois class shows it reaches RCE. Fingerprint the exact client build and whether it IANA-bootstraps or hard-codes its server before claiming reachability.
+
+### S2.2 — Noise and scope discipline (what NOT to do at volume)
+
+Every technique here is single-request by design; the family's failure mode under an operator is *volume*, which turns an authorized test into an attack or a ban. The hard lines:
+
+- **Reflection: never spoof, never loop, one packet.** Spoofing the source *is* the DDoS; a single non-spoofed datagram establishes the BAF (S.2). Do not point chargen at echo (the CA-1996-01 packet storm).
+- **whois `whodb=nocache` multiplies registry queries** — deliberate use only; it can earn a registry ban (Phase 1).
+- **Reverse-whois wanders out of scope** — a pivot on a shared/privacy email returns thousands of unrelated domains; filter generic providers and stay inside authorized scope (S.5).
+- **RDAP rate limits are explicit** — honor the `429` back-off (~10 req/10s on rdap.org's front end); do not hammer (S.5).
+- **Injection probes are one-per-hypothesis**, not a fuzzing flood against a production registry gateway (Phase 1).
+- **Never run the rogue-server chain against live third-party clients** — demonstrate the registerable/NXDOMAIN host and the hard-coded-trust condition; do not actually serve malicious responses to real dependents.
+
+### S2.3 — Coverage closeout: falsifiable claims
+
+Frame coverage as claims you *tried to disprove* and could not. For each, record the probe, the payload, and the boundary you did not cross.
+
+| Claim you tried to prove | Rejected (secure) if |
+|---|---|
+| A whois gateway passes my query into a backend interpreter | SQL/LDAP/delimiter/control-char probes return responses identical to the benign query — no extra rows, no error string, no timing swing |
+| A whois server or `refer:` hostname in the chain is attacker-registerable | every referral/hard-coded whois host resolves to a live, owner-controlled domain (no NXDOMAIN, no expired/registerable name) |
+| A client of this whois service can be driven to RCE/XSS by a malicious response | whois-derived text is sanitized before rendering/eval and the client parses bounded, validated, IANA-bootstrapped fields |
+| ident is consumed as authentication or attribution anywhere | no MTA/IRC/proxy/trust decision keys on the forgeable 113 username; it is logged advisory-only or the service is off |
+| A UDP diagnostic port is an internet-reachable amplifier | 7/13/17/19 answer nothing to an off-net single-packet probe (service off, or filtered for both TCP and UDP) |
+| ident/whois leak accounts or estate beyond scope | enumeration returns nothing cross-service-actionable and recon pivots stay inside authorized scope |
+
+The claim you can rarely close from outside: whether some forgotten tool still **hard-codes and trusts** this whois host. The rogue-server blast radius lives in the *consumers*, invisible from the server; name it as a consumer-side supply-chain property (who queries you, and do they bootstrap from IANA), not a property you proved absent.
+
+## References
+
+Consulted for the v1.2 enrichment (2026-12-03); the Supplement block above carries its own reference list for the amplification/RDAP/ident material.
+
+- watchTowr Labs, *We Spent $20 To Achieve RCE And Accidentally Became The Admins Of .MOBI* (rogue/stale whois server, hard-coded trust, CA email-validation abuse, phpWHOIS CVE-2015-5243) — https://labs.watchtowr.com/we-spent-20-to-achieve-rce-and-accidentally-became-the-admins-of-mobi/
+- ICANN, *Notice: Rogue WHOIS Server Exploit* (2025-01-24; RDAP-over-WHOIS guidance) — https://www.icann.org/en/contracted-parties/advisories/notice-rogue-whois-server-exploit-24-01-2025-en
+- NVD, CVE-2018-25427 (Arm Whois 3.11 stack buffer overflow → RCE; VulnCheck-published 2026) — https://nvd.nist.gov/vuln/detail/CVE-2018-25427
+- NVD, CVE-2018-25423 (Arm Whois 3.11 buffer overflow → DoS) — https://nvd.nist.gov/vuln/detail/CVE-2018-25423
+- NVD, CVE-2003-0709 (GNU whois client buffer overflow via long option) — https://nvd.nist.gov/vuln/detail/CVE-2003-0709
+- NVD, CVE-2015-5243 (phpWHOIS arbitrary PHP execution via crafted WHOIS record) — https://nvd.nist.gov/vuln/detail/CVE-2015-5243
+- GitHub Security Advisory GHSA-g49q-jw42-6x85 (thelounge identd username disclosure on 113) — https://github.com/advisories/GHSA-g49q-jw42-6x85
+- A10 Networks, *Multi-Vector DDoS: 11 Vectors* (2026 telemetry; chargen/qotd still present in observed attacks) — https://www.a10networks.com/blog/multi-vector-ddos-11-vectors/
+- Vercara / DigiCert, *CHARGEN Amplification DDoS* (2025 explainer; spoofing-prevention remediation) — https://vercara.digicert.com/resources/chargen-amplification-ddos
+- RFC 1413, *Identification Protocol* (security considerations: unauthenticated, forgeable, not for authorization) — https://www.rfc-editor.org/rfc/rfc1413
+
+*v1.2 enrichment drafted 2026-12-03 (claude-opus-4-8); current-year advisories verified against NVD and VulnCheck/PT SWARM, the rogue-server class against the watchTowr writeup and ICANN's 2025 notice, chargen/qotd persistence against A10 Networks 2026 telemetry and the NCSC-IE BAF already cited above. Code pairs are illustrative; every technique assumes an authorized program and single-request, non-spoofed testing.*
