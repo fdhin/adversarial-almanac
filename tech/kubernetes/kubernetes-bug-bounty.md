@@ -3,15 +3,34 @@ technology: "Kubernetes"
 kind: bug-bounty-methodology
 audience: ai-agent
 family: containers
-version: "1.1"
-last-refresh: "2026-11-19"
+version: "1.2"
+last-refresh: "2026-12-03"
 source: "field-mined (5 evidence files, internal coverage ledger) + upstream-verified docs and advisories; audit-methodology supplement (2026-11-19) from kubernetes.io kubelet authn/authz + RBAC + auth-can-i docs, NVD CVE-2018-1002105, Wiz + Sysdig IngressNightmare writeups"
-provenance: "Same basis as kubernetes.md: 5-file strict re-gate + kubernetes.io docs (kubelet authn/authz, kube-apiserver flags, API-server bypass risks), cyberark/kubeletctl README, CRI-O CVE-2022-0811 advisory. Pass 1 wave 5, 2026-11-12. Wave 4 HT enrichment 2026-11-13: 5.5 (Helm 2 Tiller, port 44134; PoC chart Ruil1n/helm-tiller-pwn verified to exist upstream, RBAC gating carried from its own advisory framing) and 5.6 (node-local runtime sockets: nerdctl/ctr/crictl) rewritten from HackTricks (src/network-services-pentesting/44134-pentesting-tiller-helm.md and src/linux-hardening/containers-namespaces/container-security/runtime-api-and-daemon-exposure.md), CC BY-NC 4.0, accessed 2026-11-13. Pentest-book supplement 2026-11-13: source: six2dez/pentest-book (enumeration/cloud/k8s-admission-bypass.md and enumeration/cloud/docker-and-and-kubernetes.md, no license — rewritten with attribution), accessed 2026-11-13; adds 4.1 RBAC escalation verbs, 5.5 Helm 3 values, 5.7 admission-control bypass and 5.8 persistence (verified against kubernetes.io admission-controller, Pod Security Admission, and static-pod docs; CVE-2018-1002105 verified against Ubuntu's CVE tracker), tool-map additions. Attack-surface audit supplement 2026-11-19 (Phase 10 + CIS/reporting blocks): detection-evidence-reporting framing for misconfiguration classes, kubelet read-only probes, anonymous-auth detection, in-pod ServiceAccount self-audit mapped to CIS Kubernetes Benchmark, etcd client-cert probe, dashboard class, RBAC escalation-primitive review, imagePullSecrets exposure; sources kubernetes.io (kubelet authentication-authorization, RBAC, authorization/checking-api-access), NVD CVE-2018-1002105, Wiz + Sysdig IngressNightmare (CVE-2025-1974) writeups. Model claude-opus-4-8."
+provenance: "FastAPI-standard enrichment supplement 2026-12-03 (claude-opus-4-8): added top-of-file 'where the money is' triage table, a verified current-year CVE quick table (ingress-nginx CVE-2026-4342 / CVE-2026-3288, CVE-2025-1974 IngressNightmare, kube-apiserver/NodeRestriction CVE-2025-4563 / CVE-2025-5187, kubelet CVE-2025-0426 and Windows CVE-2024-9042, gitRepo CVE-2025-1767), INSECURE/HARDENED manifest pairs, a consolidated noise/scope-discipline block, a coverage-closeout falsifiable-claims table, and a References verification trail; sources: Kubernetes official CVE feed (kubernetes.io/docs/reference/issues-security/official-cve-feed) and per-CVE security advisories (discuss.kubernetes.io / kubernetes-security-announce Google Groups), CCCS AV26-208, Wiz + Sysdig IngressNightmare writeups. No prior section altered. Same basis as kubernetes.md: 5-file strict re-gate + kubernetes.io docs (kubelet authn/authz, kube-apiserver flags, API-server bypass risks), cyberark/kubeletctl README, CRI-O CVE-2022-0811 advisory. Pass 1 wave 5, 2026-11-12. Wave 4 HT enrichment 2026-11-13: 5.5 (Helm 2 Tiller, port 44134; PoC chart Ruil1n/helm-tiller-pwn verified to exist upstream, RBAC gating carried from its own advisory framing) and 5.6 (node-local runtime sockets: nerdctl/ctr/crictl) rewritten from HackTricks (src/network-services-pentesting/44134-pentesting-tiller-helm.md and src/linux-hardening/containers-namespaces/container-security/runtime-api-and-daemon-exposure.md), CC BY-NC 4.0, accessed 2026-11-13. Pentest-book supplement 2026-11-13: source: six2dez/pentest-book (enumeration/cloud/k8s-admission-bypass.md and enumeration/cloud/docker-and-and-kubernetes.md, no license — rewritten with attribution), accessed 2026-11-13; adds 4.1 RBAC escalation verbs, 5.5 Helm 3 values, 5.7 admission-control bypass and 5.8 persistence (verified against kubernetes.io admission-controller, Pod Security Admission, and static-pod docs; CVE-2018-1002105 verified against Ubuntu's CVE tracker), tool-map additions. Attack-surface audit supplement 2026-11-19 (Phase 10 + CIS/reporting blocks): detection-evidence-reporting framing for misconfiguration classes, kubelet read-only probes, anonymous-auth detection, in-pod ServiceAccount self-audit mapped to CIS Kubernetes Benchmark, etcd client-cert probe, dashboard class, RBAC escalation-primitive review, imagePullSecrets exposure; sources kubernetes.io (kubelet authentication-authorization, RBAC, authorization/checking-api-access), NVD CVE-2018-1002105, Wiz + Sysdig IngressNightmare (CVE-2025-1974) writeups. Model claude-opus-4-8."
 ---
 
 # Kubernetes — bug-bounty methodology
 
 Companion overview: [[kubernetes]] (control-plane anatomy, defaults that leak). Audience: an agent executing a hunt. Field-grounded steps name their chain; version claims are upstream-verified. Targets below are `198.51.100.x` placeholders; cluster-internal ranges use pattern forms (`172.17.0.x`, `10.43.0.x`) where the RANGE FACT matters.
+
+## Where the money is (triage priority)
+
+Work the phases in order on a fresh target; this table is the payout ranking they map to. Phases 1–3 (port recon → kubelet → in-pod token) build the position; phases 4–5 (RBAC walk → escalation) are where cluster-admin and node root come from. Kubernetes has almost no "input-validation" bug class — the findings are *reachability* (a component answering an unauthenticated caller) and *authorization* (a token or identity holding a verb it should not). Rank by what a single probe already proves.
+
+| Priority | Class | Typical Kubernetes shape | Phase | Typical severity |
+|---|---|---|---|---|
+| 1 | Anonymous kubelet (10250/10255) | open `/pods`, `/run`, `/exec` → per-container RCE, API server and its audit log bypassed | 2, 10.1 | Critical |
+| 2 | Over-permissioned ServiceAccount token | `secrets [get/list]`, `pods/exec [create]`, `bind`/`escalate`/`impersonate` on a workload SA | 3–4, 10.3/10.6 | High–Critical |
+| 3 | `create pods` anywhere → node | hostPath `/` + `privileged`/`hostNetwork` pod = mount and own the node | 5.1 | Critical |
+| 4 | Anonymous / weak API-server authz | `system:anonymous` lists namespaces or reads secrets | 1, 10.2 | High–Critical |
+| 5 | Secrets/ConfigMaps as base64 | decode `data:` → DB passwords, API keys, other services' admin tokens | 3, 6 | High |
+| 6 | etcd 2379 without client-cert | direct read of all cluster state incl. every Secret | 5.4, 10.4 | Critical |
+| 7 | Admission-control bypass | fail-open webhook, excluded namespace, PSA label flip, static pods | 5.7 | High |
+| 8 | Ingress-controller RCE | IngressNightmare / annotation config injection in ingress-nginx | CVE table | Critical |
+| 9 | Runtime escape | CRI-O cr8escape core_pattern; node runtime sockets (containerd/CRI-O) | 5.3, 5.6 | Critical |
+| 10 | Dashboard unauth / Helm 2 Tiller (44134) | Skip-login UI bound to a broad SA; unauthenticated chart apply | 5.5, 10.5 | High / Medium–High |
+| 11 | imagePullSecrets exposure | readable `.dockerconfigjson` → registry **push** → supply-chain pivot | 10.3 | Medium–High |
+| 12 | Control-plane info disclosure | `/version`, `/metrics`, verbose errors, kubelet `/configz` | 0, 10 | Low–Info |
 
 ## 0. Fingerprint signatures
 
@@ -419,3 +438,169 @@ Severity rules of thumb for this supplement's classes: anonymous `list secrets` 
 ---
 
 *Attack-surface audit supplement added 2026-11-19 by claude-opus-4-8. Sources: kubernetes.io — kubelet authentication/authorization (https://kubernetes.io/docs/reference/command/kubelet-authentication-authorization/), RBAC (https://kubernetes.io/docs/reference/access-authn-authz/rbac/), checking API access / `kubectl auth can-i` (https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access); NVD CVE-2018-1002105 (https://nvd.nist.gov/vuln/detail/CVE-2018-1002105); IngressNightmare CVE-2025-1974 — Wiz (https://wiz.io/blog/ingress-nginx-kubernetes-vulnerabilities) and Sysdig (https://sysdig.com/blog/detecting-and-mitigating-ingressnightmare-cve-2025-1974). Detection-first audit framing (read-only probes, evidence capture, CIS mapping, severity-by-attack-path); offensive detail in phases 0–9 preserved unchanged.*
+
+---
+
+## Supplement — verified CVE quick table, manifest pairs, and closeout (added 2026-12-03)
+
+*Source: Kubernetes official CVE feed (https://kubernetes.io/docs/reference/issues-security/official-cve-feed/) and the per-CVE security advisories listed in References, re-verified at import. This block consolidates the version-gated advisories the phases above reference in prose, adds INSECURE/HARDENED manifest pairs for the top triage classes, and closes with a falsifiable-claims coverage table. Nothing above was rewritten. Techniques-over-archaeology holds: the live rows are the 2026 ingress-nginx pair; older entries are one-line context and are detailed in their phase.*
+
+### CVE quick table (verified, current-year weighted)
+
+| Component | CVE (year) | Technique it enables | Fixed / status |
+|---|---|---|---|
+| ingress-nginx | CVE-2026-4342 | Comment-based nginx configuration injection via combined Ingress annotations → config injection, potential RCE in the controller pod, and disclosure of controller-readable Secrets (controller SA is usually broad) | `< v1.13.9 / v1.14.5 / v1.15.1`; **project retired/archived March 2026 — treat as no-future-fix, migrate off** |
+| ingress-nginx | CVE-2026-3288 | `rewrite-target` annotation injection, same controller-RCE/Secret-exposure class | `v1.13.8 / v1.14.4 / v1.15.0` |
+| ingress-nginx | CVE-2025-1974 ("IngressNightmare", CVSS 9.8) | **Unauthenticated** RCE through the admission controller: an annotation injection reaches an NGINX `ssl_engine` directive that loads an attacker-uploaded library (see §10.7) | `v1.11.5 / v1.12.1` |
+| kube-apiserver / NodeRestriction | CVE-2025-4563 | A node identity bypasses DynamicResourceAllocation authorization checks (precondition: DRA feature — **off by default** — plus static pods) | `v1.32.6 / v1.33.2` (Low, 2.7) |
+| NodeRestriction | CVE-2025-5187 | A node-scoped user can delete Node objects — an eviction/DoS lever from a single node identity | patched line; Medium |
+| kubelet | CVE-2025-0426 | **Anonymous** Checkpoint-API requests fill the node's disk → node denial of service | `v1.32.2 / v1.31.6 / v1.30.10 / v1.29.14` (Medium, 6.2) |
+| kubelet (Windows) | CVE-2024-9042 | OS command injection via the `nodes/*/logs/query` API when the beta `NodeLogQuery` feature is enabled; needs `nodes/log` read (CWE-78) | `v1.32.1 / v1.31.5 / v1.30.9 / v1.29.13` |
+| gitRepo volume | CVE-2025-1767 | A `create pods` user mounts a `gitRepo` volume to read other pods' on-node local git repositories | deprecated feature, **no fix** — block with a `ValidatingAdmissionPolicy` CEL rule or the Restricted PSS (Medium, 6.5) |
+| CRI-O | CVE-2022-0811 ("cr8escape") | `+`-delimited sysctl value sets arbitrary `kernel.core_pattern` → node root (see §5.3) | `1.19.6/1.20.7/1.21.6/1.22.3/1.23.2` |
+| kube-apiserver | CVE-2018-1002105 | Proxied-upgrade request reaches backends (incl. the kubelet) with the API server's own credentials (era marker, see §5.8/§10.7) | `1.10.11/1.11.5/1.12.3` |
+
+How to turn this into checks: the **ingress-nginx rows are the live 2026 technique** — detection is version-only (read the controller image tag or `/healthz` build info and compare to the fixed line), and the admission webhook is *normally reachable only in-cluster*, so any path that exposes it to the pod network sharply raises severity; fire the annotation injection only inside an explicitly authorized exploitation window. The 2025 kubelet/apiserver rows each ride a **precondition** (a beta feature, DRA enabled, a node identity, the legacy gitRepo volume) — verify the precondition before you claim the CVE, or the report bounces. Audit the *deployed* image tags, not the repo manifests: distributions and vendored charts pin stale controllers long after the Helm values look current.
+
+### INSECURE/HARDENED manifest pairs
+
+Kubernetes failure modes are config/manifest-level, so the "code pairs" are object pairs. Each ties to a triage class and a phase, and each has a non-destructive test.
+
+**A — ServiceAccount token auto-mount (triage #2 / §10.3).** The default hands an ambient API token to any future RCE in the pod.
+
+```yaml
+# EXPOSED — default: the pod carries a usable API token any shell can read
+apiVersion: v1
+kind: Pod
+metadata: {name: web}
+spec:
+  serviceAccountName: default          # implicitly automounts the token
+  containers: [{name: web, image: web:1}]
+---
+# HARDENED — no ambient token unless the workload actually calls the API
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: web-sa}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: web}
+spec:
+  serviceAccountName: web-sa
+  automountServiceAccountToken: false  # pod-level setting wins; opt in only where used
+  containers: [{name: web, image: web:1}]
+```
+
+Test (read-only, in an authorized pod): `ls /var/run/secrets/kubernetes.io/serviceaccount/` — a `token` present is the exposed finding; then quantify its rights with §10.3's `auth can-i --list`.
+
+**B — RBAC scope (triage #2 / §4.1, §10.6).** A wildcard rule bound to a workload is cluster-admin by proxy.
+
+```yaml
+# OVER-PERMISSIONED — wildcard rule (worse as a ClusterRole)
+kind: Role
+rules:
+- apiGroups: ["*"]
+  resources: ["*"]
+  verbs: ["*"]                         # includes secrets, pods/exec, bind, escalate
+---
+# SCOPED — only the verbs/resources the workload actually calls
+kind: Role
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  resourceNames: ["web-config"]
+  verbs: ["get"]
+```
+
+Test: as the bound SA, `kubectl auth can-i --list` (§4.1) — any `bind`, `escalate`, `impersonate`, `*`, or `create` on `*rolebindings` line is a finding on its own, no exploitation required.
+
+**C — Pod security context / host mounts (triage #3 / §5.1, §5.7).** hostPath `/` plus `privileged` is a node-root primitive; the Restricted PSS and a namespace enforce label remove it.
+
+```yaml
+# NODE-ROOT PRIMITIVE — mount and own the node
+spec:
+  hostNetwork: true
+  containers:
+  - name: c
+    image: alpine
+    securityContext: {privileged: true}
+    volumeMounts: [{name: host, mountPath: /host}]
+  volumes:
+  - name: host
+    hostPath: {path: /}                # the node's root filesystem
+---
+# RESTRICTED — PSS 'restricted', no host mounts, no privilege
+# namespace label: pod-security.kubernetes.io/enforce=restricted
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: c
+    image: alpine
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: ["ALL"]}
+```
+
+Test: attempt to `apply` the privileged form in each namespace you can write. A create `200` means §5.1's path is open; a PSA/admission deny (`violates PodSecurity "restricted"`) is the enforced finding. This is a state-changing action — gate it (below) and delete the pod.
+
+**D — Admission webhook failurePolicy (triage #7 / §5.7).** A fail-open webhook admits the request it was meant to block whenever the webhook is down, slow, or unreachable.
+
+```yaml
+# FAIL-OPEN — errors/timeouts/unreachable ⇒ ADMITTED
+webhooks:
+- name: policy.example.com
+  failurePolicy: Ignore                # §5.7: scale-to-zero or NetworkPolicy the pods → bypass
+  timeoutSeconds: 30
+---
+# FAIL-CLOSED — an unreachable policy engine blocks the create instead of waving it through
+webhooks:
+- name: policy.example.com
+  failurePolicy: Fail
+  timeoutSeconds: 10
+  namespaceSelector: {}                # no silent kube-system / self exemptions
+```
+
+Test: `kubectl get validatingwebhookconfigurations -o yaml` (§5.7) — `failurePolicy: Ignore` on a reachable, security-relevant webhook is the finding; the bypass itself (scaling the controller to zero) is a state change, authorized windows only.
+
+### Noise and scope discipline (what not to do at volume)
+
+Consolidating the discipline the audit supplement argues per-phase, for the offensive phases too:
+
+- **One kubelet probe, not a sweep.** `kubeletctl scan rce --cidr` and subnet exec sprays are loud, touch every tenant's containers, and rarely add to a report the single `/runningpods/` 200 already makes (§10.1). Demonstrate exec once, one benign command (`id`), in one container.
+- **Don't dump every Secret.** Reading the one Secret that proves the class is the PoC; the whole-cluster `for r in $(kubectl api-resources -o name); do kubectl get "$r" -A ...` loop (§4.1) is for a permitted exploitation window, not a first pass — it pulls other tenants' data into your evidence store.
+- **State-changing actions are gated.** Pod/DaemonSet/CronJob/RBAC creation, webhook scale-to-zero, PSA label flips, and cr8escape `core_pattern` writes all change cluster state — do them only under explicit authorization, name them in the report, and remove the artifact (§10.9).
+- **etcd and ingress injections are detection-only by default.** A `/version` answer without a presented client cert (§10.4) and a controller version behind the fixed line (CVE table) are already complete findings — issuing the etcd `range` request or firing the ingress annotation injection adds risk and data-handling burden without strengthening the report.
+
+### Coverage closeout — falsifiable claims
+
+Frame coverage as claims you actively tried to *disprove*: a claim you attacked hard and could not break is evidence; a ticked checkbox is not. For each, record the method, the probe, the result, and the boundary you did not cross.
+
+| Claim you tried to prove | Rejected (secure) if |
+|---|---|
+| An unauthenticated network party reaches a control-plane component | 6443/8443 give `system:anonymous` nothing past `/version`; 10250/10255 return 401/403; 2379 refuses a no-client-cert request |
+| A held ServiceAccount token escalates beyond its namespace | `auth can-i --list` shows no `bind`/`escalate`/`impersonate`/`create pods`/`secrets`, and every cross-namespace verb is denied |
+| A `create pods` right reaches the node | admission/PSS blocks hostPath + `privileged` in every namespace you can write, and no runtime escape (§5.3/§5.6) lands |
+| Secrets are protected beyond base64 | no Secret/ConfigMap your identity can read holds a live credential; etcd enforces client-cert auth |
+| The admission layer actually enforces | every security-relevant webhook is `failurePolicy: Fail`, with no reachable excluded namespace and no label exemption you can set |
+| The ingress controller is patched and unreachable | the controller version is ≥ its fixed line and its admission endpoint is not reachable from the pod network you hold |
+
+The claims you can rarely close from outside: etcd encryption-at-rest, and whether 10250/2379 are firewalled cluster-wide (you observe one node's reachability, not the network policy). Name those as deployment properties the customer must assert, not application facts you proved.
+
+### References
+
+- Kubernetes official CVE feed — https://kubernetes.io/docs/reference/issues-security/official-cve-feed/
+- CVE-2026-4342, ingress-nginx comment-based configuration injection — https://discuss.kubernetes.io/t/security-advisory-cve-2026-4342-ingress-nginx-comment-based-nginx-configuration-injection/34349
+- CVE-2026-3288, ingress-nginx (CCCS advisory AV26-208) — https://www.cyber.gc.ca/en/alerts-advisories/kubernetes-security-advisory-av26-208
+- CVE-2025-1974 "IngressNightmare" — Wiz (https://wiz.io/blog/ingress-nginx-kubernetes-vulnerabilities), Sysdig (https://sysdig.com/blog/detecting-and-mitigating-ingressnightmare-cve-2025-1974)
+- CVE-2025-4563, nodes bypass dynamic resource allocation authorization — https://discuss.kubernetes.io/t/security-advisory-cve-2025-4563-nodes-can-bypass-dynamic-resource-allocation-authorization-checks/32587
+- CVE-2025-5187, NodeRestriction node-object deletion — https://www.sentinelone.com/vulnerability-database/cve-2025-5187/
+- CVE-2025-0426, node DoS via kubelet Checkpoint API — https://discuss.kubernetes.io/t/security-advisory-cve-2025-0426-node-denial-of-service-via-kubelet-checkpoint-api/31587
+- CVE-2025-1767, gitRepo volume inadvertent local-repository access — https://discuss.kubernetes.io/t/security-advisory-cve-2025-1767-gitrepo-volume-inadvertent-local-repository-access/31855
+- CVE-2024-9042, kubelet Windows `nodes/*/logs/query` command injection — https://groups.google.com/g/kubernetes-security-announce/c/9C3vn6aCSVg
+- kubernetes.io reference docs — kubelet authn/authz, RBAC, admission controllers, Pod Security Standards (flag/semantics grounding; URLs in the 2026-11-19 supplement)
+
+*Enrichment supplement added 2026-12-03 by claude-opus-4-8. Additions only: triage table (top of file), CVE quick table, INSECURE/HARDENED manifest pairs, noise/scope discipline, coverage-closeout falsifiable claims, References. Phases 0–10 and the 2026-11-19 audit supplement preserved unchanged.*
