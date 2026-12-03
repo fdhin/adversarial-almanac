@@ -2,10 +2,10 @@
 technology: JWT (JSON Web Tokens)
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 0.3
-last-refresh: "2026-11-19"
-source: "rewritten from HackTricks (pentesting-web/hacking-jwt-json-web-tokens.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: KathanP19/HowToHunt (JWT/), GPL-3.0, accessed 2026-11-13; token-forgery-craft supplement 2026-11-19 verified against primary advisories (NVD/GHSA)"
-provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; library-CVE / allowlist-bypass / CTF supplement 2026-11-19 (research-grounded, advisories cited in References)"
+version: 0.4
+last-refresh: "2026-12-03"
+source: "rewritten from HackTricks (pentesting-web/hacking-jwt-json-web-tokens.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: KathanP19/HowToHunt (JWT/), GPL-3.0, accessed 2026-11-13; token-forgery-craft supplement 2026-11-19 verified against primary advisories (NVD/GHSA); supplement 7: TrustedSec (Keys to JWT Assessments, Aaron James), accessed 2026-12-03"
+provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; library-CVE / allowlist-bypass / CTF supplement 2026-11-19 (research-grounded, advisories cited in References); supplement 7 2026-12-03: key-source probe paths, JWT-Editor kid mechanics, confusion key-bytes hygiene, claims-as-pivots — rewritten from the TrustedSec JWT article (References), additions-only"
 ---
 
 Companion pages: [[jwt|JWT overview]] — the human introduction. Tool reference notes live in the separate tools vault (Vaults/tools); Appendix B maps each tool to the phase where it earns its keep.
@@ -615,3 +615,54 @@ Run it with `-I` (isolated mode) per the environment's untrusted-input disciplin
 - CVE-2026-102271 (PyJWT DER-key confusion variant; fix 2.15.0) — https://nvd.nist.gov/vuln/detail/CVE-2026-102271
 
 *Supplement added 2026-11-19 by claude-opus-4-8: library-specific verification footguns (python-jose, PyJWT, node jsonwebtoken, golang-jwt, firebase/php-jwt, ruby-jwt) with CVE numbers and version floors (Supplement 2); algorithm-allowlist bypass craft (2.16); a CTF-vs-bounty contrast block (Supplement 3); post-exploitation evidence capture (Supplement 4); jku/x5u host-allowlist bypass, x5c chain injection, secret-recovery workflow, and claim-timing/leeway abuse (Supplement 5); and a dependency-free forge-and-replay harness (Supplement 6). Sources: NVD and GitHub Security Advisories (GHSA) for every CVE, Red Hat / OSV / Go vuln DB where NVD was thin, PortSwigger Web Security Academy, Intigriti, and the jwt_tool wiki for field/CTF technique; each CVE re-verified against its primary advisory at write time. Extends Phases 2–4; no existing content altered beyond the frontmatter version/provenance bump.*
+
+## Supplement 7 (2026-12-03) — key-source probing, Burp mechanics, and claim pivots
+
+### 7.1 Key-source probe list (extends 2.3)
+
+When no JWKS URL is advertised, brute the common key paths before concluding the verifier's key is unavailable — the public key is often sitting on a predictable path:
+
+```
+/.well-known/jwks.json             /api/.well-known/jwks.json           /auth/.well-known/jwks.json
+/.well-known/keys                  /api/keys                            /auth/keys
+/.well-known/openid-configuration  /api/v1/keys                         /certs
+/jwks                              /oauth2/jwks                         /common/discovery/keys
+/jwks.json                         /oauth2/keys                         /openid-configuration
+/jwks_endpoint                     /oauth2/v1/keys                      /openid/connect/jwks.json
+/jwt.pem                           /public.pem                          /public_keys
+/jwt.pub                           /publickey                           /rsa/public.key
+/keys                              /public-keys                         /public-cert.pem
+/v1/keys
+```
+
+Burp Intruder URL-encodes payload characters by default — disable that for path probes or the requests will not hit the paths you listed. Three key sources exist beyond these paths: `jku`/`x5u` URLs already inside captured tokens, the live TLS certificate (2.3's `openssl s_client` peel — tokens are sometimes signed with the web server's TLS private key), and the token's own `x5c` (Supplement 5.2).
+
+### 7.2 JWT Editor mechanical for the kid → empty-file trick (extends 2.7)
+
+2.7 signs the empty secret with jwt_tool (`-p ""`). The Burp-only equivalent:
+
+1. JWT Editor extension tab → New Symmetric Key → Generate, then replace the `k` value with `AA==` (base64-encoded null byte — the empty-secret stand-in this lab-tested recipe uses).
+2. Repeater's JSON Web Token tab → set `kid` to `../../../../../../../dev/null`.
+3. Sign → select the HS256 key → "Don't modify header" → send.
+
+The rest of 2.7's ladder is unchanged: any known-content file works (`/proc/sys/kernel/randomize_va_space` = `2\n`), and an upload primitive that can place a key file on disk turns `kid` into an asymmetric forgery — point it at your own public key and its known path.
+
+### 7.3 Key-bytes hygiene in confusion attacks (extends 2.3)
+
+The forgery HMAC is keyed on the exact bytes the verifier holds; near-misses waste the attempt:
+
+- A trailing newline in a pasted PEM changes the key bytes — strip it (JWT Editor's key-confusion attack has a strip-newlines option; this bullet is the mechanical reason it exists).
+- When creating a key from a discovery document, paste the JWK object, not the enclosing JWKS container.
+- Try each representation — JWK, PEM, raw DER — before concluding the verifier pins algorithms: each representation is a different HMAC key, which is the mechanical cause behind 2.3's "if one form fails, try the other".
+
+### 7.4 Claims as cross-attack pivots (extends 1.3)
+
+Add to the token card even when verification proves solid: payload claims are content, not just auth material. `password`, `totpSecret` (Juice Shop ships both), internal user IDs, and tokens for sibling services (2.9 relay fuel) feed findings unrelated to JWT auth — credential reuse, OTP bypass, account-takeover chains. A hardened verifier does not neutralize a leaky payload; the payload is still a disclosure surface.
+
+### References (Supplement 7, added 2026-12-03)
+
+- TrustedSec — "Keys to JWT Assessments: From a Cheat Sheet to a Deep Dive" (Aaron James, 2026-02-05; accessed 2026-12-03) — https://trustedsec.com/blog/keys-to-jwt-assessments-from-a-cheat-sheet-to-a-deep-dive
+- ticarpi jwt_tool wiki — "Finding Public Keys" (canonical form of the 7.1 path list) — https://github.com/ticarpi/jwt_tool/wiki/Finding-Public-Keys
+- aaroncjames/jwt_lab — flag-driven vulnerable JWT app, practice target for every attack above — https://github.com/aaroncjames/jwt_lab
+
+*Supplement added 2026-12-03: key-source probe list, JWT-Editor mechanics for the kid empty-file trick, confusion-attack key-bytes hygiene, and claims-as-pivots — rewritten (not imported) from the TrustedSec JWT assessment article; source and access date in References. Extends 1.3, 2.3, and 2.7; no existing content altered beyond the frontmatter version/source/provenance/last-refresh bump.*
