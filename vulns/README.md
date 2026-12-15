@@ -79,16 +79,21 @@ placeholder with its evidence line; counts are marker estimates to be
 re-gated at enrichment):
 
 - injection: [[command-injection]] (157), [[sql-injection]] (54),
-  [[xss]] (40), [[ssti]] (20), [[xxe]] (13)
+  [[xss]] (40), [[ssti]] (20), [[xxe]] (13),
+  [[header-injection]] (owner-directed upstream-only, 2026-12-15),
+  [[http-parameter-pollution]] (owner-directed upstream-only, 2026-12-15)
 - file-handling: [[lfi-path-traversal]] (97), [[file-upload]] (68)
 - object-handling: [[deserialization]] (47),
-  [[prototype-pollution]] (3, thin)
+  [[prototype-pollution]] (3, thin),
+  [[cookie-padding]] (owner-directed upstream-only, 2026-12-15)
 - request-forgery: [[ssrf]] (26 — **pilot, written parent-direct to
   set the standard; audit this one first**), [[csrf]] (23),
   [[cors]] (9), [[request-smuggling]] (7), [[cache-attack]] (3, thin)
 - logic: [[race-condition]] (10), [[access-control]] (9),
   [[open-redirect]] (owner-directed upstream-only, 2026-12-15),
-  [[session-management]] (owner-directed upstream-only, 2026-12-15)
+  [[session-management]] (owner-directed upstream-only, 2026-12-15),
+  [[clickjacking]] (owner-directed upstream-only, 2026-12-15),
+  [[tabnabbing]] (owner-directed upstream-only, 2026-12-15)
 
 Noise-checked during the pass: clickjacking collapsed (23
 `X-Frame-Options` hits were recon-checklist mentions, 1 real
@@ -159,3 +164,27 @@ turned out to be their real release scheme), IBM Sterling
 CVE-2024-45651 (CWE-613), open-webui CVE-2024-7053 (Lax + no-Secure
 cookie exposure chain, CWE-79 framing corrected from the source's
 "fixation" label).
+
+aw-junaid sweep wave 2 — new classes (2026-12-15, 2 children, 5
+classes / 10 files, upstream-only, authored to the open-redirect
+pilot): header-injection (injection family; 6 CVE anchors verified —
+Lotus Domino CVE-2012-3301, .NET CVE-2023-36049, Axios CVE-2026-40175
+[Node/Bun/Deno reject CRLF — impact corrected to non-Node adapters],
+cpp-httplib CVE-2025-66570, ewe CVE-2026-32881, authentik
+CVE-2024-47070 [XFF-trust gating restored]); clickjacking (logic;
+near-zero corpus evidence by design — the README collapse note rides
+the provenance; DoubleClickjacking verified; two browser-UI-spoofing
+CVEs reclassified with corrected mechanics); tabnabbing (logic; kept
+proportionally lean per thin source; FeehiCMS CVE-2025-63522, CWE
+misnomer corrected); http-parameter-pollution (injection, matching
+OWASP WSTG placement; flitto express-param CVE-2017-20160 anchor);
+cookie-padding (object-handling; scope honestly set to the
+padding-oracle/bit-flip family — Fortinet CVE-2021-43074
+[interception prerequisite restored per PSIRT], Mbed TLS
+CVE-2025-59438, Chrome AppBound CVE-2025-34091). Gate catches: two
+wrong-class CVE cites refused (jQuery XSS, Auth0 JWT leak — trap
+notes written), fabricated tool CLIs refused (Burp Clickbandit CLI,
+nuclei template path), frame-ancestors path bypass refused (bogus —
+frame-ancestors takes no paths), fabricated named-victim case
+studies excluded, framework header-sanitizer claims corrected
+against primary docs (PHP/Django/Node all reject CRLF in headers).

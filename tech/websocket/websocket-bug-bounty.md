@@ -4,10 +4,10 @@ kind: bug-bounty-methodology
 audience: ai-agent
 family: network-services
 layer: ws/wss endpoint attack method (protocol-common; socket.io and DevTools subprotocols included)
-version: 1.2
-last-refresh: "2026-12-03"
-source: "corpus-mined + upstream-verified (RFC 6455 semantics, sqlmap native ws://`lib/request/websocket.py` for ws:// targets); CSWSH supplement 2026-11-19 verified against primary advisories (Schneider canonical writeup, GHSA/CVE records for PraisonAI, Next.js, Dozzle, websocket-driver); 2026-12-03 enrichment pass added triage table, scope discipline, a WebSocket-library DoS CVE table, and a coverage closeout, grounded in GHSA records for `ws` (CVE-2026-140009, CVE-2026-48779) and Engine.IO (CVE-2026-137200)"
-provenance: "chains distilled from the same gated corpus as the overview page; tool capabilities verified against project sources. CSWSH-depth supplement (2026-11-19) adds origin-validation bypass families, the PoC harness, message-level authz, and subprotocol/compression quirks, each re-verified against primary sources. Enrichment pass (2026-12-03, model claude-opus-4-8) brought the main body to the FastAPI exemplar standard: a where-the-money-is triage table, deepened phase decision points and expected outputs, VULNERABLE/SECURE pairs for the injection and configurable-auth sinks, a noise/scope-discipline section, a WebSocket-library DoS CVE quick table, and a falsifiable-claims coverage closeout — each load-bearing claim verified against primary sources (ws/Engine.IO GHSA advisories, sqlmap source `lib/request/websocket.py`). Companion page: [[websocket]]."
+version: 1.3
+last-refresh: "2026-12-15"
+source: "corpus-mined + upstream-verified (RFC 6455 semantics, sqlmap native ws://`lib/request/websocket.py` for ws:// targets); CSWSH supplement 2026-11-19 verified against primary advisories (Schneider canonical writeup, GHSA/CVE records for PraisonAI, Next.js, Dozzle, websocket-driver); 2026-12-03 enrichment pass added triage table, scope discipline, a WebSocket-library DoS CVE table, and a coverage closeout, grounded in GHSA records for `ws` (CVE-2026-140009, CVE-2026-48779) and Engine.IO (CVE-2026-137200); supplement 2 2026-12-15: loopback CSWSH, middleware-asymmetry recon, raw Engine.IO grammar, frame races, broadcast sinks, tooling — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "chains distilled from the same gated corpus as the overview page; tool capabilities verified against project sources. CSWSH-depth supplement (2026-11-19) adds origin-validation bypass families, the PoC harness, message-level authz, and subprotocol/compression quirks, each re-verified against primary sources. Enrichment pass (2026-12-03, model claude-opus-4-8) brought the main body to the FastAPI exemplar standard: a where-the-money-is triage table, deepened phase decision points and expected outputs, VULNERABLE/SECURE pairs for the injection and configurable-auth sinks, a noise/scope-discipline section, a WebSocket-library DoS CVE quick table, and a falsifiable-claims coverage closeout — each load-bearing claim verified against primary sources (ws/Engine.IO GHSA advisories, sqlmap source `lib/request/websocket.py`). Companion page: [[websocket]]. Supplement 2 2026-12-15: aw-junaid/bug-bounty methodology deltas (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only."
 ---
 
 # WebSocket — bug-bounty methodology
@@ -542,3 +542,75 @@ CSWSH and its cousins show up in web CTFs in a recognizable, compressed form —
 - websocat — https://github.com/vi/websocat ; wscat — https://github.com/websockets/wscat
 
 *Supplement compiled 2026-11-19 (model: claude-opus-4-8). CSWSH mechanism and PoC structure from Schneider's canonical writeup and the pentest-tools/PortSwigger method; origin-bypass families corroborated against the four CVE advisories above, each re-verified at a primary GHSA/CVE source; permessage-deflate CRIME caveat stated as theoretical-without-oracle per the absence of a demonstrated WS compressed-length side channel in current sources. No CVE, version, or flag in this supplement is invented; where a primary source could not confirm a detail (MeshCentral mechanism, websocket-driver exact lower-bound version), the text says so.*
+
+## Supplement 2 (2026-12-15) — loopback CSWSH, middleware asymmetry, raw socket.io, frame races, broadcast sinks, tooling
+
+*Rewritten from aw-junaid/bug-bounty (methodologies/web penetration/WebSocket Exploitation.md + resources/cheatsheets/Web Sockets.md; MIT license, accessed 2026-12-15), additions-only. Diff-first: CSWSH mechanics, the origin-bypass families, the PoC harness and severity ladder, message-level authz (BFLA/BOLA per frame), subprotocol/JSON-frame injection, permessage-deflate, mixed-content `ws://` and token-in-query, DevTools loopback sockets and cefdebug, sqlmap-over-ws, injection behind the frame, the DoS discipline, websocat/wscat/Burp usage, and the CTF shape — covered above and in Supplement S. Surviving deltas: the loopback-reachability twist on CSWSH, the middleware-asymmetry discovery pattern, two probe families S.3/S.5 lack, the raw Engine.IO frame grammar, frame-level race conditions, two broadcast-frame sinks, and tooling additions. The one CVE cited was re-verified against its primary advisory; the sources' product-specific claims without advisories (a named local WhatsApp-bridge case study, an unattributed "Java ping of death" allocation mechanism) are excluded — the surviving techniques are written class-first, not case-first.*
+
+### W.1 Loopback CSWSH — the browser reaches 127.0.0.1 sockets (bridges Phase 6 and S.1–S.3)
+
+S.1 frames CSWSH against remote origins; Phase 6 treats loopback sockets as post-foothold. The bridge: **a web page can open `new WebSocket("ws://127.0.0.1:3001/")` from any site** — the WS handshake is not SOP-restrained, so every local daemon bound to loopback "because loopback is unreachable" has a web-wide attack surface. Helper daemons are the archetype — bridges, local tool servers, dev sidecars — and they compound the gap by shipping with token auth disabled by default and no Origin check. The socket is a read-write channel into whatever the daemon can do: send messages as the user, read its queues, drive its command grammar. Probe from a page you control or a headless browser on your own machine (no victim needed for the PoC):
+
+```html
+<script>
+  var ws = new WebSocket("ws://127.0.0.1:3001/");   // the target's local helper daemon
+  ws.onopen = () => ws.send(JSON.stringify({type: "get_messages", limit: 10}));
+  ws.onmessage = (e) => console.log(e.data);        // capture ONE frame, then close — S.2 discipline
+  ws.onerror = () => console.log("rejected or closed — Origin checked / auth on / port dead");
+</script>
+```
+
+A `101` plus a first frame is the finding. Browser-side mitigation is real but partial and fleet-dependent: Chrome's Local Network Access gating (successor to the PNA preflight warnings that covered WS handshakes from ~Chrome 126) prompts for `loopback-network` permission on public→loopback connects — user-grantable, site-setting-overridable, and not implemented across other browsers. The control to recommend is daemon-side regardless: an Origin allowlist plus default-ON local auth. Delivery to a victim still needs them to visit attacker content; prove the gap on your own machine and exfiltrate nothing.
+
+### W.2 Middleware asymmetry — probe the /ws sibling of every authenticated REST route (extends Phase 5)
+
+The WS route is wired separately from the REST route table, and the auth middleware guarding the latter often simply doesn't list the former. Verified precedent: **Hoverfly < 1.12.0, CVE-2025-54376 / GHSA-jxmr-2h4q-rhxp (fixed 1.12.0)** — `/api/v2/ws/logs` streamed application logs unauthenticated while the REST admin API demanded auth; the socket was never in the middleware's route set. Turn it into a discovery pattern: for every authenticated REST path you map, probe its WS sibling unauthenticated — append `/ws`, `/stream`, `/socket`, `/live`, `/subscribe`:
+
+```bash
+curl -si -N "https://app.example.com/api/v2/ws/logs" \
+  -H "Connection: Upgrade" -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+  -H "Origin: https://app.example.com"
+# 101 + a stream of frames = unauthenticated data channel; 401/403 = the sibling is guarded.
+# Log-streaming endpoints are the highest-value hit: request/response bodies,
+# internal paths, sometimes keys, in real time.
+```
+
+### W.3 Two probes the tables lack — absent Origin, and the socket that outlives its session (extends S.3 / S.5)
+
+- **Absent `Origin`.** S.3's families all *send* a crafted value; the other half of the check is what happens when the header is missing entirely. Raw clients (websocat, the curl form in W.2, Python) can omit it; a server whose check is "if Origin present and not allowed → reject" falls through on absence — the same fallthrough shape as the Next.js `Origin: null` bug (S.3, row 1). One replay with the header removed closes the family table; capture the no-Origin `101` the same way as the foreign-Origin one.
+- **Session-outlives-socket.** Authorization happened once at upgrade; nothing re-checks the session behind it. Connect with a valid session, invalidate that session (log out in another browser, or trigger the server-side kill), then keep sending frames — data-bearing responses after invalidation mean the socket rides a dead session until close. Evidence pair: the logout/invalidation request and the frame that still answers. Pairs with S.5's processing-before-auth as the two temporal edges of handshake-only auth.
+
+### W.4 Driving socket.io with a raw client — the Engine.IO frame grammar (extends Phase 2)
+
+Phase 2 says "use the socket.io client"; the raw leg removes that dependency — websocat, wscat, and Burp can drive the server directly once you speak the text grammar. After `GET /socket.io/?EIO=4&transport=websocket`:
+
+```text
+40                              # open the default namespace (server replies 40{"sid":...})
+42["event_name",{"key":"val"}]  # emit: message packet "4", engine "2", JSON [event, payload]
+42["other_event",{...}]         # server pushes arrive in the same envelope — read, don't just send
+2                               # server ping arrives; answer with 3 or the server drops you
+```
+
+This makes socket.io targets scriptable for the W.5 races and Burp-replay workflows without vendoring the JS client; the polling fallback (Phase 2) speaks the same envelope over HTTP.
+
+### W.5 Frame-level race conditions (new — gated like every state-changer)
+
+Frames on one socket are processed asynchronously; a handler that reads state, computes, and writes without per-connection serialization double-applies when the same frame arrives twice in quick succession — the WS form of the HTTP race, minus the lockstep that makes HTTP races automatable. Fire the same state-changing frame back-to-back on one socket (or the same frame on parallel sockets sharing the session): code/gift-card redemption, balance withdrawal, invite acceptance, single-use-token consumption. Two of your own accounts, reversible amounts; ONE duplicated effect is the finding — the evidence pair is the two identical request frames and the two accepted effects. Restore state and record the duplication in the report. WebSocket Turbo Intruder's THREADED engine (W.7) exists for exactly this shape.
+
+### W.6 Broadcast sinks — where frame content lands (extends Phase 3 / S.6)
+
+Phase 3 treats the frame as input to an interpreter; two further sinks sit on the output side:
+
+- **Broadcast XSS.** A field echoed into frames delivered to OTHER clients, which a receiving client renders as HTML (chat, notifications, live dashboards) is a stored-XSS sink with the socket as the delivery mechanism. Send structural/HTML payloads in every echoed field and read what a *receiving* client does with the frame — the server's response is not the verdict; the other client's DOM is. Admin consoles consuming the same channel are the payout.
+- **Prototype pollution via frame bodies.** `{"__proto__":{...}}` inside a JSON frame that reaches a server-side deep-merge / `Object.assign` on parsed bodies mutates process-global defaults. The canary principle: pollute a property the framework or handler demonstrably reads later (an options field, a class default) and observe a behavior change attributable only to the pollution — a 200 response alone is not a prototype-pollution finding.
+
+### W.7 Tooling deltas (extends S.8 and the main tool list)
+
+- **WebSocket Turbo Intruder** (BApp; github.com/PortSwigger/websocket-turbo-intruder): Turbo Intruder's engine for WS — Python-scripted frame fuzzing (`queue()` per message, `%s` payload substitution), BURP/TURBO/THREADED engines with thread/interval/retry configuration for the W.5 races, raw frame types (TEXT/BINARY/PING/PONG/CLOSE/CONTINUATION) with a *custom declared length* for malformed-frame probes, and an HTTP-middleware mode that wraps each WS connection in an HTTP POST endpoint so ordinary HTTP tooling — and scanners — can drive the socket.
+- **SocketSleuth** (Burp extension, snyk/socketsleuth; beta): a WS-focused history tab, an intruder (including JSON-RPC method discovery), match/replace rules over frames (string/hex/regex), and **AutoRepeater** — replay one session's frames through another connection automatically; set up with two sessions it is the automated form of the S.5 authz swap. Beta limits worth knowing: text frames only, flaky regex replace.
+- **STEWS** (PalindromeLabs/STEWS): CLI discovery (crawl + JS analysis), server fingerprinting, and message fuzzing. Research-grade and unmaintained for years — read its payload set before aiming it at a live program.
+- **openssl s_client** as the zero-dependency handshake probe: `openssl s_client -quiet -connect ws.example.com:443`, then paste the raw `GET /path HTTP/1.1` with Upgrade/Origin headers and read the `101` off the wire — a raw-TCP view of the handshake when nothing else is installed; the S.3 origin families replay verbatim inside it.
+- **wscat -x '<frame>'** fires one frame and exits — the single-shot form the noise discipline wants for capped probes.
+
+*Supplement 2 added 2026-12-15. The single CVE (Hoverfly) re-verified against the GitHub Advisory Database at write time; WebSocket Turbo Intruder, SocketSleuth, STEWS, and the Engine.IO grammar verified against the projects' own documentation; Chrome loopback-connect gating verified against Chrome's Local Network Access guidance. The sources' advisory-less case studies were left out — techniques in, product claims out. Additions-only.*

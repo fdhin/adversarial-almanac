@@ -2,10 +2,10 @@
 technology: OAuth 2.0 / OpenID Connect
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 0.2
-last-refresh: "2026-11-19"
-source: "rewritten from HackTricks (pentesting-web/oauth-to-account-takeover.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: six2dez/pentest-book (enumeration/web/oauth-attacks.md, no license — rewritten with attribution), accessed 2026-11-13; Supplement 2 (2026-11-19) adds provider-specific redirect footguns, OIDC discovery poisoning, verified CVE table, CTF notes, and evidence-capture guidance, verified against primary advisories"
-provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; Supplement 2 2026-11-19 verified against primary advisories (GHSA/NVD/JFrog); credit in source line"
+version: 0.3
+last-refresh: "2026-12-15"
+source: "rewritten from HackTricks (pentesting-web/oauth-to-account-takeover.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: six2dez/pentest-book (enumeration/web/oauth-attacks.md, no license — rewritten with attribution), accessed 2026-11-13; Supplement 2 (2026-11-19) adds provider-specific redirect footguns, OIDC discovery poisoning, verified CVE table, CTF notes, and evidence-capture guidance, verified against primary advisories; supplement 3 2026-12-15: host-header redirect_uri construction, MFA-bypassing grants (ROPC/device-code), WebFinger/Entra recon, Chrome referrer amplifier, verified precedent rows — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; Supplement 2 2026-11-19 verified against primary advisories (GHSA/NVD/JFrog); supplement 3 2026-12-15: aw-junaid/bug-bounty methodology deltas (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only; credit in source line"
 ---
 
 Companion pages: [[oauth|OAuth 2.0 / OpenID Connect overview]] — the human introduction and target model. Tool reference notes live in the separate tools vault; the appendix below names tooling in prose only.
@@ -638,3 +638,70 @@ The RP-side and IdP-side checks are symmetric: the IdP must post to an exact reg
 - Google Identity — do not use `email` to identify users, use `sub` — https://developers.google.com/identity/openid-connect/openid-connect
 
 *Supplement 2 researched and written 2026-11-19 (claude-opus-4-8). CVE/advisory rows re-verified against primary advisories (GitHub Advisory Database, NVD, JFrog research, Semperis) at write time; taxonomy cross-checked against Doyensec's 2025 OAuth cheat sheet. Provider matching behaviors reflect vendor documentation current at that date — re-verify before reporting, as they drift. No CVE IDs, versions, or payloads were invented; where a fixed version was not published by the vendor (Authorizer, Trigger.dev), the row says "patched" rather than guessing a number.*
+
+## Supplement 3 (2026-12-15) — Host-header redirect construction, MFA-free grants, recon deltas, verified precedent rows
+
+*Rewritten from aw-junaid/bug-bounty (methodologies/web penetration/OAuth.md, methodologies/web technologies/OAuth Exploitation.md, methodologies/web technologies/Open ID Connect.md, resources/cheatsheets/OAuth.md, resources/cheatsheets/OAuth1.md, resources/cheatsheets/Open ID Connect.md; MIT license, accessed 2026-12-15), additions-only. Diff-first across the six source files: endpoint discovery, the redirect ladder (parameter pollution, loopback, encoding, scheme, fragment, CRLF variants), state entropy/fixation/reflection, the PKCE matrix including the plain method and weak verifiers, code hygiene and races, implicit-flow leakage and its retirement, email-trust linking and pre-account takeover, scope escalation on code and refresh grants, refresh rotation, JWT header attacks (owned by [[jwt-bug-bounty]]), dynamic registration abuse including metadata-URI SSRF, discovery poisoning, postMessage/web_message, the provider table, CTF notes and evidence capture — all already live in the phases and Supplements 1–2. Deltas that survive: redirect_uri derived from the Host header (a new class), the two grants that mint tokens without an MFA-capable login, three recon endpoints, a browser-side Referer amplifier, a verified precedent table, and tooling notes. Every CVE below was re-verified against its primary advisory at write time; the sources' miscited and unverifiable claims are excluded and named in the wave report, not here.*
+
+### S3.1 redirect_uri built from the Host header (new class, extends Phase 1)
+
+Phase 1 mutates a *registered* redirect_uri and the AS's comparison of it; this class attacks where the value comes from. An RP or embedded IdP that constructs the callback from the request's Host header — `${scheme}://${req.headers.host}/callback`, or a config value silently unset with the Host-derived string as fallback — hands code placement to whoever controls that header. There is no allowlist to bypass because the URI was never registered; the whole attack is one request:
+
+```bash
+curl -si "https://app.example.com/auth/oidc/login" -H "Host: attacker.example" --max-redirs 0
+# Secure: the 302 Location (and the redirect_uri inside the authorize URL) still names
+#         the configured host, whatever Host you sent.
+# Finding: the redirect target carries attacker.example — complete the flow once with
+#         a test identity at an IdP you control and the code arrives on your host.
+```
+
+Reachability conditions to check and name in the report: the app accepts a spoofed Host (no Host/SNI pinning at the edge, or a fronting proxy that forwards client-supplied Host — vendor nginx docs recommending `proxy_set_header Host $host` propagate the attacker's value), and the app is directly reachable rather than only via the proxy. Logout handlers built the same way leak the `post_logout_redirect_uri` leg. Verified precedent: **SignalK Server CVE-2026-34083 / GHSA-cxj8-ggf2-p57c** — OIDC login *and* logout handlers used the unvalidated Host header to construct redirect_uri, with the `redirectUri` config silently unset by default (npm `signalk-server` ≥ 2.20.0, < 2.24.0; fixed 2.24.0). Source-review greps when code is in scope: `req.headers.host` reaching any redirect construction, and any `config.redirectUri ||` fallback chain.
+
+### S3.2 The grants that never meet MFA — ROPC and the device code flow (new, extends Phase 0/6)
+
+Phase 0 records `grant_types_supported`; two entries are classes of their own because they authenticate without an interactive, MFA-capable login screen — so every "MFA protects this account" claim is only as wide as the grant surface:
+
+- **ROPC, `grant_type=password`.** Credentials go straight to `/token`; the grant has no place to hang an MFA challenge by design. Probe with your own test account:
+
+```bash
+curl -si https://auth.example.com/token \
+  -d grant_type=password -d client_id=app_123 \
+  -d 'username=victim-test@example.com' -d 'password=***' -d 'scope=openid'
+# Secure: 400 {"error":"unsupported_grant_type"} — the OAuth 2.1 draft removes the grant.
+# Finding: 200 + tokens — the password path mints tokens the resource servers accept,
+# so the MFA policy on the interactive login does not cover this leg at all.
+```
+
+- **Device authorization (RFC 8628).** `POST /devicecode` (or the metadata's `device_authorization_endpoint`) returns `user_code` + `verification_uri`; polling `grant_type=urn:ietf:params:oauth:grant-type:device_code` mints tokens the moment a user completes verification on the IdP's own page. That is the shape of the Entra ID code-phishing campaigns ("ConsentFix"-style): the sign-in is genuinely legitimate — defeating "we only approve genuine prompts" heuristics — while redemption runs from the attacker's environment. On a bounty this is a hardening/detection report, not an exploit: flag clients whose device-code polling is permitted from arbitrary networks, and recommend binding polling to the requesting client plus short `user_code` lifetimes.
+
+### S3.3 Recon deltas (extends Phase 0.1)
+
+- **WebFinger** — `GET /.well-known/webfinger?resource=acct:user@example.com`: OIDC's discovery-by-email (OIDC Discovery §2). On multi-tenant deployments it answers which issuer an identity belongs to — information that otherwise costs a login attempt.
+- **Entra tenant resolution** — `https://login.microsoftonline.com/{tenant}/.well-known/openid-configuration` resolves for `common`, `organizations`, `consumers`, tenant GUIDs, and `*.onmicrosoft.com` domains: free confirmation of the tenant behind an app, and a tenant-name oracle for B2B scenarios, before touching `/authorize`.
+
+### S3.4 A browser-side Referer amplifier (extends Phase 8)
+
+Phase 8's Referer guidance assumes the browser honors `Referrer-Policy`. **CVE-2025-4664** (Chrome < 136.0.7103.113; GHSA-vxhm-55mv-5fhx) — insufficient policy enforcement in Chrome's Loader let a crafted page obtain full cross-origin referrer URLs, query strings included, via `Link` headers, with active exploitation reported. A `?code=`/`?token=` placed in a URL was readable off-policy from an unpatched browser. Report consequence: query-string placement of secrets stands on its own; "the victim's Referrer-Policy is strict" is not a fleet-wide defense you get to assume.
+
+### S3.5 Verified precedent rows (extend the S2.4 table)
+
+Re-verified against the issuing advisory at write time; each row names the phase it backs:
+
+| Target | ID | Class (phase) | Mechanism | Fixed |
+|---|---|---|---|---|
+| authentik ≤ 2023.8.6 / 2023.10.0–2023.10.6 | CVE-2024-23647 / GHSA-mrx3-gxjx-hjqj | PKCE downgrade (3.2) | the attacker circumvents the CSRF/code-injection protection PKCE provides — the stripped-challenge row of the Phase 3.2 matrix, shipped in a real AS | 2023.8.7 / 2023.10.7 |
+| Keycloak `keycloak-services` < 26.5.7 | CVE-2026-3872 / GHSA-cjm2-j6cm-6p6m | redirect wildcard (1 / S2.2) | `..;/` path traversal bypasses the allowed path on wildcard-configured redirect URIs (attacker controls another path on the same web server) — the S2.2 Keycloak wildcard row is also a hard parser bug | 26.5.7 |
+| Keycloak `keycloak-services` < 26.5.7 | CVE-2026-1180 / GHSA-7vw6-5q2f-7w5r | DCR jwks_uri SSRF (S2.6) | with `private_key_jwt` client auth, Dynamic Client Registration accepts an arbitrary `jwks_uri` the server fetches without validating the destination — internal probing from the IdP itself | 26.5.7 |
+| `@backstage/plugin-auth-backend` < 0.27.1 | CVE-2026-32235 / GHSA-wqvh-63mv-9w92 | redirect allowlist bypass (1) | a crafted URI passes `allowedRedirectUriPatterns` while resolving to an attacker host. Gated: only instances with experimental DCR *or* Client-ID Metadata Documents enabled, and the victim must still approve consent | 0.27.1 |
+| tinyauth < 1.0.1-20260311144920 | CVE-2026-32245 / GHSA-xg2q-62g2-cvcm | code ↔ client binding (3.3d / S2.5) | the token endpoint never checks the redeeming client against the client the code was issued to (RFC 6749 §4.1.3) — any client's credentials redeem any code | 1.0.1-20260311144920-9eb2d33064b7 |
+| Traccar ≤ 6.11.1 | CVE-2026-25649 (NVD) | redirect_uri whitelist (1) | `redirect_uri` accepted unvalidated on two OIDC endpoints → code theft via open redirect; requires an authenticated requester; fix status unclear at publication | — |
+| authlib 1.6.5–1.6.6 | CVE-2026-28802 / GHSA-7wc2-qxgw-g8gg | alg:none (7 / [[jwt-bug-bounty]]) | a JWT with `alg:none` and an empty signature passes signature verification — library-level, so every OIDC server built on the vulnerable versions inherits the hole | 1.6.7 |
+| Nim `oauth` library < 0.11 | CVE-2024-42476 (NVD) | state (2) | the `state` check was a bare `assert`, compiled out under `-d:danger` / `--assertions:off`; 0.11 uses `if` / `doAssert` — security checks must never ride on assertions, and the build flags are part of the threat model | 0.11 |
+
+### S3.6 Tooling deltas (extends the Appendix)
+
+- **OAUTH-Flow-Analyzer** (github.com/Zeeshanafridai/OAUTH-Flow-Analyzer) drives the state-CSRF, redirect-bypass, PKCE-downgrade, scope-escalation and token-leakage checks from one CLI (`oauth_test.py --auth … --client-id … --redirect-uri … [--checks redirect_uri scope]`) — a batch harness between curl calls; a small, low-adoption project, so audit its request volume before pointing it at a live program.
+- **Turbo Intruder** (BApp) for the Phase 3.3 race leg: queue the identical `/token` redemption across `concurrentConnections=50, requestsPerConnection=1` — two 200s is the single-use violation, and a second 200 carrying a *different* `code_verifier` additionally proves the challenge was never bound to the issued code.
+- Dead link worth knowing: the sources' `oidc-bash-client` tool (github.com/AhmedMohamedDev/oidc-bash-client) is a 404 — do not cite it.
+
+*Supplement 3 added 2026-12-15. All CVE/GHSA rows re-verified against the GitHub Advisory Database and NVD at write time (SignalK, Authentik, Chrome, Keycloak ×2, Backstage, Tinyauth, Traccar, authlib, Nim); WebFinger and the Entra tenant endpoints from the OIDC Discovery and Microsoft identity-platform documentation. Where the sources miscited or could not be verified (two 2020 Keycloak CVEs described with the wrong mechanism, a `CVE-2025-XXXX` placeholder for an already-covered advisory, an AWS Cognito signup-permission claim, a GCP IPv6-metadata claim), the material is excluded rather than corrected in place — additions-only.*

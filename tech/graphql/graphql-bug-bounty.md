@@ -2,10 +2,10 @@
 technology: GraphQL
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 0.3
-last-refresh: "2026-11-19"
-source: "rewritten from HackTricks (network-services-pentesting/pentesting-web/graphql.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: six2dez/pentest-book (enumeration/web/graphql-deep.md, no license — rewritten with attribution), accessed 2026-11-13; supplement 2: KathanP19/HowToHunt (GraphQL/), GPL-3.0, accessed 2026-11-13; supplement 3 (2026-11-19): introspection surface-mining / directive-authz / DoS-as-report / CTF / reporting expansion, model-drafted (claude-opus-4-8), CVEs verified against primary advisories"
-provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13 + supplement 3 primary-advisory-verified expansion 2026-11-19; credit in source line"
+version: 0.4
+last-refresh: "2026-12-15"
+source: "rewritten from HackTricks (network-services-pentesting/pentesting-web/graphql.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: six2dez/pentest-book (enumeration/web/graphql-deep.md, no license — rewritten with attribution), accessed 2026-11-13; supplement 2: KathanP19/HowToHunt (GraphQL/), GPL-3.0, accessed 2026-11-13; supplement 3 (2026-11-19): introspection surface-mining / directive-authz / DoS-as-report / CTF / reporting expansion, model-drafted (claude-opus-4-8), CVEs verified against primary advisories; supplement 4 2026-12-15: identity-header authz, token-scope enforcement, mass assignment, IPv6 SSRF-blocklist bypass, WS-transport bypass, recon/tool deltas — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13 + supplement 3 primary-advisory-verified expansion 2026-11-19; supplement 4 2026-12-15: aw-junaid/bug-bounty methodology deltas (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only; credit in source line"
 ---
 
 Companion page: [[graphql|GraphQL overview]] — the human introduction. Tool notes live in the separate tools vault; Appendix A maps this methodology onto them by name.
@@ -561,3 +561,72 @@ Severity rules of thumb, mapped to the Phase triage table: cross-account read of
 - Apollo Automatic Persisted Queries (APQ protocol + hash semantics) — https://www.apollographql.com/docs/apollo-server/performance/apq
 
 *Supplement 3 added 2026-11-19. Sources: NVD/GHSA primary advisories (CVE-2025-31496, CVE-2025-32032, CVE-2025-59845, CVE-2024-40094, CVE-2023-26144, all re-verified against the issuing advisory on this date); graphql-js, graphql-core, Apollo, and The Guild documentation for tool/control syntax; PortSwigger Web Security Academy GraphQL labs for CTF patterns. Model: claude-opus-4-8. Preserves all prior content; appends surface-mining depth, the alias/batch low-volume discipline, DoS-as-report framing, the directive-authz class, field-suggestion mining, persisted-query quirks, expected tool outputs, CTF notes, and the reporting block.*
+
+## Supplement 4 (2026-12-15) — identity headers, token-scope enforcement, mass assignment, IPv6 SSRF bypass, transport siblings
+
+*Rewritten from aw-junaid/bug-bounty (methodologies/web penetration/GraphQL.md + resources/cheatsheets/GraphQL.md; MIT license, accessed 2026-12-15), additions-only. Diff-first: discovery, introspection on/off in every bypass form, field-suggestion mining, BOLA and the `node()` route, over-exposure, mutation authz, operation chaining, federation subgraphs, batching/aliases with the capped-proof discipline, DoS-as-report, directive authz, resolver injection, SSRF fields, multipart abuse, subscriptions, the tool map, CTF notes and reporting — covered above and in Supplements 1–3. Surviving deltas: four new classes (identity trusted from a request header, token-scope enforcement at the resolver, mass assignment through input objects, the IPv6 answer to IPv4 blocklists), a transport-wiring precedent with its probe order, one recon channel, and tool notes. CVEs re-verified against primary advisories at write time; the sources' unverifiable claims (a GCP IPv6 metadata endpoint, a garbled GQLMap repo path, their own analysis of a specific vendor's fix) are excluded.*
+
+### G1. Identity trusted from a request header (new class, extends Phase 4)
+
+Gateways stamp the authenticated user into a header for downstream services; a GraphQL layer that reads that header without proving provenance authenticates whoever sets it. Verified precedent: **Erxes < 1.6.1, CVE-2024-57190 / GHSA-7rhv-xm4q-wh42 (fixed 1.6.1)** — supplying a `User` header carrying any user value bypassed authentication on every GraphQL endpoint. Probe matrix, run against your own account first:
+
+```bash
+# a) session/token header removed, candidate identity headers set:
+curl -s https://example.com/graphql -H 'Content-Type: application/json' \
+  -H 'User: admin' -H 'X-User: admin' -H 'X-User-ID: 1' \
+  -d '{"query":"query{me{id role}}"}'
+# b) the app's own identity header under a sibling spelling (X-Auth-User vs X-User,
+#    User-Id vs X-User-Id): a resolver reading the sibling trusts yours
+# c) direct-to-origin with the header set, when an upstream proxy normally sets it —
+#    the GraphQL face of the classic X-Forwarded-* spoof family
+```
+
+Any 200-with-data under (a) is full authentication bypass; severity rides on what the forged identity reaches. Root cause to name in the report: identity must be derived from the verified credential at the same boundary that validates it — never transported in a spoofable string.
+
+### G2. Token-scope enforcement at the resolver (new class, extends Phase 4)
+
+The phase's authz triad (no token / normal user / other role) misses a fourth principal: a token that is *valid but read-only*. Scope enforcement usually lives at the API edge; resolvers decide authz by role and ownership — a scoped token that reaches a write mutation is a distinct bypass. Verified precedent: **GitLab EE, CVE-2025-11340 / GHSA-qr9v-c6jg-wx28 (18.3.x and 18.4.x; fixed 18.3.4 / 18.4.2)** — `read_api` tokens could invoke write mutations on vulnerability records via incorrectly scoped GraphQL mutations.
+
+The oracle is the ERROR CLASS, not the status code: fire a write mutation with the read-only token and read the rejection. `resource not found` means the resolver ran and the object lookup failed after execution — scope was never checked (the finding). A scope/permission error naming the token's limits means enforcement happened before the resolver (the control working). Automate the sweep with **graphql-authz-fuzzer** (github.com/Peterc3-dev/graphql-authz-fuzzer): it introspects, drives every mutation under a restricted token, and classifies responses — `SCOPE_BLOCKED` (good), `SUCCESS` (scope not enforced — the finding), `RESOLVER_DENIED` (scope missing but role/ownership caught it). GitLab-shaped targets take `--id-format "gid://gitlab/{model}/{id}"` and an `--ambiguous` pattern for the "does not exist or you don't have permission" catch-all text that hides the distinction.
+
+### G3. Mass assignment through input objects (new class, extends Phase 2/4)
+
+Over-exposure (Phase 3) is the read side of per-field exposure; this is the write side. A mutation's input type usually carries more fields than the UI ever sends, and resolvers that spread the input object into the model update accept fields nobody meant a client to set. Take a register/update mutation you own and grow the input one field at a time — `role`, `isAdmin`, `permissions`, `accountType`, `verified`, `tenantId` — firing the same mutation and diffing the echo:
+
+```graphql
+mutation { registerAccount(input: {
+  nickname: "attacker", email: "attacker@example.com", password: "***", role: "ADMIN"
+}) { user { id role } } }
+# Secure: unknown-field validation error, or the echoed role is the default.
+# Finding: the account exists AND the echoed role is ADMIN — privilege decided client-side.
+```
+
+Escalation: the same spread on `update*` mutations is the persistence path — a `role` field on `updateProfile` is a self-service promotion. Both this and Phase 3 share the remediation sentence: field-level allowlists on input and output types, never blanket spreads.
+
+### G4. The IPv6 answer to IPv4 blocklists (extends Supplement S2's SSRF fields)
+
+The guard on a URL-accepting resolver is often a string/IPv4 compare after an A-record-only lookup — and lookups that fail open hand the check to the attacker: PHP's `gethostbyname()` returns the input hostname *unchanged* when it has no A record, so a hostname with only AAAA records never matches an IPv4 blocklist while the fetch still lands where you aimed. Encode the destination literal in a wildcard-DNS hostname and send the name, not the address:
+
+```graphql
+# AWS IMDS answers over IPv6 at fd00:ec2::254 (documented; the endpoint must be
+# enabled — Nitro instance, IPv6-capable subnet — where it is not, this channel
+# is closed and the report should say so):
+mutation { importUrl(url: "http://fd00-ec2--254.sslip.io/latest/meta-data/") { content } }
+# sslip.io resolves dashed IPv6 literals (0-0-0-0-0-0-0-1.sslip.io -> ::1): an
+# AAAA-only name defeats the A-lookup-then-compare guard in one request.
+```
+
+Read the response dialect: a guard that also resolves AAAA, or that rejects names whose A-lookup fails, has the channel closed — say so in the notes and fall back to S2's internal-hostname probes. Verified precedent for the field class: **Craft CMS < 5.8.21 / < 4.16.17, CVE-2025-68437 / GHSA-x27p-wfqw-hfcc** — the `save_<VolumeName>_Asset` mutation's `_file { url }` fetched arbitrary remote locations with no validation, and the fetched content is saved into the asset volume: a built-in read-back that turns blind SSRF into readable.
+
+### G5. The WS sibling skips the HTTP stack (extends S5)
+
+S5 flags weaker auth on the subscription transport; the wiring gap is broader than auth. Verified precedent: **Parse Server (GraphQL API), CVE-2026-32594 / GHSA-p2x3-8689-cwpg (fixed 8.6.40 / 9.6.0)** — the subscriptions WebSocket endpoint did not pass through the Express middleware chain: no application/API-key auth, introspection answered even when public introspection was disabled, and query-complexity limits unenforced. The general rule: every control implemented as *HTTP* middleware (auth, introspection-off, depth/cost limits, WAF) must exist on the WS path too, or the second transport is a wholesale bypass rather than a weaker sibling. Probe order for any schema with a `subscriptionType`: unauthenticated `connection_init` → introspection query over WS → a complexity-heavy document. Remediation to recommend: reject WS upgrades on the subscriptions path at the proxy when the realtime API is not needed.
+
+### G6. Recon and tooling deltas
+
+- **Wayback CDX** (extends Phase 0.1): `curl -s "https://web.archive.org/cdx/search/cdx?url=example.com/*&output=json" | grep -i graphql` — historical GraphQL paths, renamed and retired deployments, zero requests to the target.
+- **Field-duplication precedent** (extends Phase 6): **Directus < 10.12.0, CVE-2024-39895 / GHSA-7hmh-pfrp-vcx4 (fixed 10.12.0)** — the same field repeated in one document drove redundant computation to denial-of-service; the shipped trigger was dashboard graph requests to `/graphql`. A product-grade case behind the repeated-field row.
+- **Metasploit** carries a GraphQL introspection scanner — `auxiliary/scanner/http/graphql_introspection_scanner` (in the framework since July 2025): probes whether introspection is enabled and stores the schema dump as loot — the Phase 1.1 recon step for teams that live in msfconsole.
+- Excluded from this supplement: the sources' GQLMap repo path is garbled (`nknaman5121a/GQLMap-`; GraphQLmap above already covers the space); their GCP IPv6-metadata endpoint traced to no Google documentation; and their "IPv6 bypass of the Craft CMS fix" is their own unverified analysis of the patch — the class above stands on documented resolver semantics, not that claim.
+
+*Supplement 4 added 2026-12-15. CVE rows re-verified against the GitHub Advisory Database and NVD at write time (Erxes, GitLab, Craft CMS, Parse Server, Directus); the AWS IMDS IPv6 endpoint and its enablement gating from AWS documentation; the Metasploit module verified against the Rapid7 module database. Additions-only — nothing above was rewritten.*
