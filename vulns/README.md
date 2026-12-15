@@ -87,7 +87,8 @@ re-gated at enrichment):
   set the standard; audit this one first**), [[csrf]] (23),
   [[cors]] (9), [[request-smuggling]] (7), [[cache-attack]] (3, thin)
 - logic: [[race-condition]] (10), [[access-control]] (9),
-  [[open-redirect]] (owner-directed upstream-only, 2026-12-15)
+  [[open-redirect]] (owner-directed upstream-only, 2026-12-15),
+  [[session-management]] (owner-directed upstream-only, 2026-12-15)
 
 Noise-checked during the pass: clickjacking collapsed (23
 `X-Frame-Options` hits were recon-checklist mentions, 1 real
@@ -143,3 +144,18 @@ wrong-class, "SVG via img executes script" false as stated, CVE-2018-7600
 is not CSRF. Session-fixation sources assessed: do not fit
 access-control — placement question open (session-management class?).
 ~346 source claims verified as already covered (dupes).
+
+Session-management class (2026-12-15, parent-direct, resolving the
+wave-1 session-fixation placement question by owner approval):
+[[session-management]] — overview + playbook, upstream-only. The class
+owns the identifier lifecycle (issue/rotate/invalidate); boundary
+dispatches in prose to xss (injection delivery), header-injection,
+cookie-padding (crypto attacks on cookie contents), and the tech
+vault's jwt unit (stateless revocation). CVE anchors verified against
+primary records: GLPI CVE-2026-23624 (SSO shared-workstation session
+stealing; fixed 10.0.23/11.0.5), OliveTin CVE-2026-30224 (logout clears
+the cookie only — the wave-1 "suspicious" 3000.11.1 version string
+turned out to be their real release scheme), IBM Sterling
+CVE-2024-45651 (CWE-613), open-webui CVE-2024-7053 (Lax + no-Secure
+cookie exposure chain, CWE-79 framing corrected from the source's
+"fixation" label).
