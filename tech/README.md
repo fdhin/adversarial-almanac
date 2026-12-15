@@ -176,3 +176,5 @@ HowToHunt ingest (2026-11-13, KathanP19, GPL-3.0, technology-shaped subset only 
 New unit — [[aem]] (Adobe Experience Manager, upstream-only from HowToHunt CMS source + Adobe PSIRT-verified history; dispatch CVE hints refuted via CVE Program API — trap note in Phase 5).
 
 JWT supplement 8 (2026-12-15, Intigriti article deltas): [[jwt-bug-bounty]] additions-only — two-segment missing-signature variant (8.1), kid URL-fetch SSRF + NoSQL rungs (8.2), OSINT hardcoded-secret hunting via GitHub code search and dorking (8.3), non-session JWT scope: password-reset/confirmation/invitation/object tokens (8.4), payload-hygiene-alone-is-informative reporting note (8.5). Source was already in References; five unmapped deltas closed. Version 0.4 → 0.5.
+
+JWT supplement 9 (2026-12-15, Vaadata article deltas): [[jwt-bug-bounty]] additions-only — RSA public-key recovery from two signatures (rsa_sign2n / jwt-key-recovery) as the last rung of key acquisition (9.1), revocation-lifecycle probes: logout / password-rotation / account-deactivation replay (9.2), jku kid-match mechanic (9.3), SecLists scraped-JWT-secrets.txt named (9.4). Version 0.5 → 0.6.

@@ -2,10 +2,10 @@
 technology: JWT (JSON Web Tokens)
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 0.5
+version: 0.6
 last-refresh: "2026-12-15"
-source: "rewritten from HackTricks (pentesting-web/hacking-jwt-json-web-tokens.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: KathanP19/HowToHunt (JWT/), GPL-3.0, accessed 2026-11-13; token-forgery-craft supplement 2026-11-19 verified against primary advisories (NVD/GHSA); supplement 7: TrustedSec (Keys to JWT Assessments, Aaron James), accessed 2026-12-03; supplement 8: Intigriti (Exploiting JWT vulnerabilities, Ayoub), accessed 2026-12-15"
-provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; library-CVE / allowlist-bypass / CTF supplement 2026-11-19 (research-grounded, advisories cited in References); supplement 7 2026-12-03: key-source probe paths, JWT-Editor kid mechanics, confusion key-bytes hygiene, claims-as-pivots — rewritten from the TrustedSec JWT article (References), additions-only; supplement 8 2026-12-15: missing-signature two-segment variant, kid URL-fetch SSRF + NoSQL rungs, OSINT secret hunting, non-session token scope, informative-only reporting note — rewritten from the Intigriti JWT guide (References), additions-only"
+source: "rewritten from HackTricks (pentesting-web/hacking-jwt-json-web-tokens.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: KathanP19/HowToHunt (JWT/), GPL-3.0, accessed 2026-11-13; token-forgery-craft supplement 2026-11-19 verified against primary advisories (NVD/GHSA); supplement 7: TrustedSec (Keys to JWT Assessments, Aaron James), accessed 2026-12-03; supplement 8: Intigriti (Exploiting JWT vulnerabilities, Ayoub), accessed 2026-12-15; supplement 9: Vaadata (JWT vulnerabilities and best practices, Carte & Traoré), accessed 2026-12-15"
+provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; library-CVE / allowlist-bypass / CTF supplement 2026-11-19 (research-grounded, advisories cited in References); supplement 7 2026-12-03: key-source probe paths, JWT-Editor kid mechanics, confusion key-bytes hygiene, claims-as-pivots — rewritten from the TrustedSec JWT article (References), additions-only; supplement 8 2026-12-15: missing-signature two-segment variant, kid URL-fetch SSRF + NoSQL rungs, OSINT secret hunting, non-session token scope, informative-only reporting note — rewritten from the Intigriti JWT guide (References), additions-only; supplement 9 2026-12-15: RSA public-key recovery from signature pairs, revocation-lifecycle probes, jku kid-match mechanic, SecLists JWT wordlist name — rewritten from the Vaadata JWT guide (References), additions-only"
 ---
 
 Companion pages: [[jwt|JWT overview]] — the human introduction. Tool reference notes live in the separate tools vault (Vaults/tools); Appendix B maps each tool to the phase where it earns its keep.
@@ -709,3 +709,42 @@ Sensitive claims (billing data, emails, other PII) sitting in an unencrypted pay
 - Intigriti — "Exploiting JWT vulnerabilities: A complete guide" (Ayoub; published 2025-11-07, last updated 2026-10-15; accessed 2026-12-15) — https://www.intigriti.com/researchers/blog/hacking-tools/exploiting-jwt-vulnerabilities
 
 *Supplement added 2026-12-15: the two-segment missing-signature variant (8.1), `kid` URL-fetch SSRF and NoSQL rungs (8.2), OSINT hardcoded-secret hunting (8.3), non-session token scope — reset/confirmation/invitation/object tokens (8.4), and the payload-hygiene-is-informative reporting note (8.5) — rewritten, not imported, from the Intigriti JWT guide; the source was already in References, and this pass closed the deltas the earlier ingest left unmapped. Extends 2.2, 2.4/5.3, 2.7, the In-scope statement and 1.1, and Phase 4; no existing content altered beyond the frontmatter version/source/provenance/last-refresh bump.*
+
+---
+
+## Supplement 9 (2026-12-15) — key recovery from the signatures, and the revocation lifecycle
+
+*Source: Vaadata, "JWT (JSON Web Token): Vulnerabilities, Common Attacks and Security Best Practices" (Lorenzo Carte & Amin Traoré; accessed 2026-12-15). Diff-first: signature-not-verified, `alg:none` with case variants, weak-secret cracking, `jwk`/`jku`/`kid` injection, algorithm confusion including the JWK↔PEM representation dance (7.3), the jku-SSRF note, and the best-practice list are all covered above (2.1–2.7, 2.16, Phase 3). Two operator deltas and two one-line mechanics survive.*
+
+### 9.1 Recovering the public key from the signatures themselves (extends 2.3 and 7.1)
+
+2.3's confusion attack needs the public key, and 7.1's acquisition order ends with "conclude the verifier's key is unavailable" when the probe paths 404 and no `jku`/`x5u`/TLS-cert source exists. There is one more source: **the tokens you already hold.** An RS256 signature satisfies `s^e ≡ m (mod n)` where `m` is the deterministic PKCS#1 v1.5-padded header+payload and `e` is the small public exponent (65537) — so `s^e − m` is a multiple of `n`. Take two RS256 tokens signed over *different* payloads (two accounts, or two requests), compute both `s^e − m` values, and their GCD is `n` up to a small cofactor. No server cooperation, no exposed endpoint.
+
+`rsa_sign2n` (silentsignal) implements the whole pipeline: feed it two JWTs and it emits the candidate modulus plus ready-made HS256 tokens signed with the recovered key in X.509 PEM form — replay each candidate directly (the tool handles the JWK↔PEM conversion 7.3 warns about). `jwt-key-recovery` (FlorianPicca; blackarch-cracker) is the same recovery standalone. Note what this is not: recovering `n` is not a private-key compromise — it only arms the HS256 confusion, which is exactly what 2.3 needs. Practical consequence: any RS256 target that ever issues two tokens has a reachable public key; a missing JWKS endpoint never closes the 2.3 row, only the report's key-acquisition narrative changes.
+
+### 9.2 The revocation lifecycle — logout, password rotation, deactivation (extends 2.5 and 5.4)
+
+A stateless token cannot be revoked before its `exp` unless the verifier adds server-side state (a `jti` denylist) — most deployments skip that, and the gap is a finding no signature probe will surface. Three replays with the token you already hold:
+
+- **Logout.** Log out in the UI, then replay the pre-logout token. Clients usually just delete the token from storage; whether the server half of the session dies is the question. Acceptance means "logout" is cosmetic.
+- **Password change / reset.** Rotate the password, then replay the pre-rotation token. This is the ATO-persistence class: a token stolen before rotation remains valid after — a stolen session outliving the credential fix that was supposed to kill it. Severity scales with what the token still reaches (5.4's absolute-vs-sliding lifetime framing applies).
+- **Account deactivation / deletion.** Disable the account (or remove a tenant member), replay. A live token on a dead account is the 2.9 relay finding's uglier sibling.
+
+Report as session-management: "token survives credential rotation and account state changes," replay pair as evidence, the business expectation named. Remediation is the denylist the stateless design chose to avoid — say so; a short `exp` (2.5) is the half-measure, not the fix.
+
+### 9.3 `kid` must match in the jku attack (extends 2.6)
+
+The verifier picks a key out of your hosted JWKS *by `kid`* — the `kid` in the token header must equal the `kid` inside your hosted JWK, or the lookup fails with a key-not-found error that reads as "secure" while the attack is merely misconfigured. Match them before re-running the row.
+
+### 9.4 The concrete SecLists wordlist (extends 2.4 and 5.3)
+
+5.3's "SecLists JWT entries" is `Passwords/scraped-JWT-secrets.txt` — the ecosystem's leaked and default JWT secrets scraped into one list; it precedes rockyou in the crack order.
+
+### References (Supplement 9, added 2026-12-15)
+
+- Vaadata — "JWT (JSON Web Token): Vulnerabilities, Common Attacks and Security Best Practices" (Lorenzo Carte & Amin Traoré; accessed 2026-12-15) — https://www.vaadata.com/en/blog/jwt-json-web-token-vulnerabilities-common-attacks-and-security-best-practices/
+- silentsignal/rsa_sign2n — RSA public-key recovery from JWT signature pairs — https://github.com/silentsignal/rsa_sign2n
+- FlorianPicca/JWT-Key-Recovery — standalone public-key recovery from JWTs — https://github.com/FlorianPicca/JWT-Key-Recovery
+- SecLists, scraped-JWT-secrets wordlist — https://github.com/danielmiessler/SecLists/blob/master/Passwords/scraped-JWT-secrets.txt
+
+*Supplement added 2026-12-15: RSA public-key recovery from two signatures (rsa_sign2n / jwt-key-recovery) as the last rung of the 2.3/7.1 key-acquisition order (9.1); revocation-lifecycle probes — logout, password rotation, account deactivation (9.2); the jku `kid`-match mechanic (9.3); and the concrete SecLists JWT wordlist name (9.4) — rewritten, not imported, from the Vaadata JWT guide. Extends 2.3/7.1, 2.5/5.4, 2.6, and 2.4/5.3; no existing content altered beyond the frontmatter version/source/provenance bump.*
