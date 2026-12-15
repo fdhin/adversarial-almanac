@@ -86,7 +86,8 @@ re-gated at enrichment):
 - request-forgery: [[ssrf]] (26 — **pilot, written parent-direct to
   set the standard; audit this one first**), [[csrf]] (23),
   [[cors]] (9), [[request-smuggling]] (7), [[cache-attack]] (3, thin)
-- logic: [[race-condition]] (10), [[access-control]] (9)
+- logic: [[race-condition]] (10), [[access-control]] (9),
+  [[open-redirect]] (owner-directed upstream-only, 2026-12-15)
 
 Noise-checked during the pass: clickjacking collapsed (23
 `X-Frame-Options` hits were recon-checklist mentions, 1 real
@@ -106,3 +107,14 @@ fixed (two-design remediation), claim ledger, four-question actor
 model, impact statements, taxonomy and fact fixes. v1.2.1: reviewer
 fact-check pass — definition narrowed to the destination-policy
 failure, terminology and precision refinements.
+
+Owner-directed expansion (2026-12-15, from the aw-junaid/bug-bounty
+sweep — MIT, diffed from the local clone at /home/ops/refs/aw-junaid-bug-bounty):
+[[open-redirect]] created parent-direct as the pilot of the new-class
+wave — overview + playbook, every CVE anchor (Miniflux CVE-2025-67713
+/GHSA-wqv2-4wpg-8hc9, ZITADEL CVE-2026-29067 / GHSA-pfrf-9r5f-73f5,
+Onlook CVE-2025-63784 / GHSA-r4cg-5xmx-26h7, Pachno CVE-2026-40039 /
+GHSA-qx2h-p95p-57w8) verified against its GitHub advisory record at
+write time. Also owner-approved and queued for child authoring against
+the same source: header-injection (the CRLF family), clickjacking,
+tabnabbing, http-parameter-pollution, cookie-padding.
