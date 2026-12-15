@@ -2,10 +2,10 @@
 technology: JWT (JSON Web Tokens)
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 0.4
-last-refresh: "2026-12-03"
-source: "rewritten from HackTricks (pentesting-web/hacking-jwt-json-web-tokens.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: KathanP19/HowToHunt (JWT/), GPL-3.0, accessed 2026-11-13; token-forgery-craft supplement 2026-11-19 verified against primary advisories (NVD/GHSA); supplement 7: TrustedSec (Keys to JWT Assessments, Aaron James), accessed 2026-12-03"
-provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; library-CVE / allowlist-bypass / CTF supplement 2026-11-19 (research-grounded, advisories cited in References); supplement 7 2026-12-03: key-source probe paths, JWT-Editor kid mechanics, confusion key-bytes hygiene, claims-as-pivots — rewritten from the TrustedSec JWT article (References), additions-only"
+version: 0.5
+last-refresh: "2026-12-15"
+source: "rewritten from HackTricks (pentesting-web/hacking-jwt-json-web-tokens.md), CC BY-NC 4.0, accessed 2026-11-12; supplement: KathanP19/HowToHunt (JWT/), GPL-3.0, accessed 2026-11-13; token-forgery-craft supplement 2026-11-19 verified against primary advisories (NVD/GHSA); supplement 7: TrustedSec (Keys to JWT Assessments, Aaron James), accessed 2026-12-03; supplement 8: Intigriti (Exploiting JWT vulnerabilities, Ayoub), accessed 2026-12-15"
+provenance: "hybrid: corpus-grounded (1 ledger rows, internal coverage ledger) + HackTricks enrichment 2026-11-13; library-CVE / allowlist-bypass / CTF supplement 2026-11-19 (research-grounded, advisories cited in References); supplement 7 2026-12-03: key-source probe paths, JWT-Editor kid mechanics, confusion key-bytes hygiene, claims-as-pivots — rewritten from the TrustedSec JWT article (References), additions-only; supplement 8 2026-12-15: missing-signature two-segment variant, kid URL-fetch SSRF + NoSQL rungs, OSINT secret hunting, non-session token scope, informative-only reporting note — rewritten from the Intigriti JWT guide (References), additions-only"
 ---
 
 Companion pages: [[jwt|JWT overview]] — the human introduction. Tool reference notes live in the separate tools vault (Vaults/tools); Appendix B maps each tool to the phase where it earns its keep.
@@ -666,3 +666,46 @@ Add to the token card even when verification proves solid: payload claims are co
 - aaroncjames/jwt_lab — flag-driven vulnerable JWT app, practice target for every attack above — https://github.com/aaroncjames/jwt_lab
 
 *Supplement added 2026-12-03: key-source probe list, JWT-Editor mechanics for the kid empty-file trick, confusion-attack key-bytes hygiene, and claims-as-pivots — rewritten (not imported) from the TrustedSec JWT assessment article; source and access date in References. Extends 1.3, 2.3, and 2.7; no existing content altered beyond the frontmatter version/source/provenance/last-refresh bump.*
+
+---
+
+## Supplement 8 (2026-12-15) — missing-segment tokens, kid's remaining rungs, and OSINT secret hunting
+
+*Source: Intigriti, "Exploiting JWT vulnerabilities: A complete guide" (Ayoub; published 2025-11-07, last updated 2026-10-15; accessed 2026-12-15) — already carried in References for its kid field notes; this pass re-read the article end-to-end and folds in the five operator deltas the earlier ingest left unmapped. Diff-first against the whole file; additions only, no new CVEs to verify (the article's sole CVE, 2018-0114, was already checked against NVD).*
+
+### 8.1 The two-segment token — signature absent, not empty (extends 2.2)
+
+2.2 sends `alg:none` with a trailing dot and an empty third segment. The sibling parser bug keeps the token *shorter*: `header.payload` and stop — no trailing dot, no third segment, `alg` left as issued. Verifiers written as "if a signature is present, verify it" — a shape developers reach for to support unsigned sharing links or config presets — have nothing present to verify and fall open. Cross the two axes: two-segment with the original `alg`, two-segment with `alg:none`, and 2.2's three-segment empty-signature form. Each lands on a different branch of the parser and costs one request. The secure response is the library's structural-fail wording from 2.10 (`Not enough segments`, `Wrong number of segments`).
+
+### 8.2 kid's remaining rungs: URL fetch and NoSQL (extends 2.7)
+
+2.7's ladder climbs file path → SQL → shell. Two rungs it skipped:
+
+- **`kid` → URL fetch (SSRF).** Where the key service resolves keys over HTTP (a `kid` of `keys/2026-01` fetched as `https://keys.internal.example/<kid>`), the header value steers the request. Point it at a callback host for a blind proof — the same fetch logic 2.6 reaches through `jku`/`x5u`, arrived at through a field the target never treated as a URL.
+- **`kid` → NoSQL lookup.** Where keys live in MongoDB, `kid` is a query operand, not a string concatenation — the injection shapes are operator injection (`{"$ne": ""}`, `$regex`) rather than quote-breakout, and the win condition is unchanged: force a known secret as the returned key and sign with it (2.7 step 3's goal, different grammar).
+
+### 8.3 OSINT for hardcoded secrets (extends 2.4 and 5.3)
+
+5.3 hunts defaults inside the project's own repo. The broader sweep for a secret that was never meant to be public — run it before burning any GPU time:
+
+- **GitHub code search** — `"jwt" "<target-domain>"`, `"HS256" "<org>"`, filename-scoped hits on `.env`, `application.yml`, `docker-compose.yml` against the target's org and product names. Gists, abandoned forks, and branches that never merged all count: secrets leak in pushed code that never reached main.
+- **Google dorking** — `site:github.com <target> jwt`, `site:pastebin.com "<target>" "SECRET_KEY"`, and the target's own bundles: `site:example.com filetype:js`, then grep the pulled JS for `secret`/`jwt`/`sign` next to base64-looking values.
+- **Verify before reporting.** A secret in client-side JavaScript first means the token is minted client-side (1.4 provenance); confirm the server actually verifies with that same material before claiming forgery — an unused or decoy value sitting in a bundle is not a bypass.
+
+### 8.4 Non-session JWTs are in scope (extends the In-scope statement and 1.1)
+
+Bearer/OAuth/service tokens are the bread, but JWTs also gate operations where the session framing misleads — and these classes are frequently the least-hardened token code in an app:
+
+- **Password-reset and email-confirmation tokens** — a reset JWT under a cracked weak secret or an accepted `alg:none` is account takeover on any address you can enumerate; the only property that makes a reset token safe is a short, enforced `exp`, so the 2.5 checks apply here with more force. Trigger the flow on your own account first — the reset token never appears in proxy history until you do, so 1.1's regex cannot find it unaided.
+- **Sharing and invitation links** — token travels in the URL, usually verified by a separate, simpler code path than the auth middleware; test it against the full Phase 2 matrix independently.
+- **Object-access tokens** (document links, feature presets, in-app configuration) — the unsigned-by-design candidates; the parser that accepts them is sometimes the very same code that verifies session tokens.
+
+### 8.5 Payload hygiene alone is an informative (extends Phase 4)
+
+Sensitive claims (billing data, emails, other PII) sitting in an unencrypted payload is a best-practice violation, not a vulnerability — programs routinely reject such submissions as informative unless they feed a chain. Report the leak only as the first link of a concrete second finding (7.4's pivots: `password`, `totpSecret`, internal user IDs), or leave it out of the report entirely.
+
+### References (Supplement 8, added 2026-12-15)
+
+- Intigriti — "Exploiting JWT vulnerabilities: A complete guide" (Ayoub; published 2025-11-07, last updated 2026-10-15; accessed 2026-12-15) — https://www.intigriti.com/researchers/blog/hacking-tools/exploiting-jwt-vulnerabilities
+
+*Supplement added 2026-12-15: the two-segment missing-signature variant (8.1), `kid` URL-fetch SSRF and NoSQL rungs (8.2), OSINT hardcoded-secret hunting (8.3), non-session token scope — reset/confirmation/invitation/object tokens (8.4), and the payload-hygiene-is-informative reporting note (8.5) — rewritten, not imported, from the Intigriti JWT guide; the source was already in References, and this pass closed the deltas the earlier ingest left unmapped. Extends 2.2, 2.4/5.3, 2.7, the In-scope statement and 1.1, and Phase 4; no existing content altered beyond the frontmatter version/source/provenance/last-refresh bump.*

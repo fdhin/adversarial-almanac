@@ -174,3 +174,5 @@ CloudPentestCheatsheets ingest (2026-11-13, dafthack, MIT): azure +10, aws +13, 
 HowToHunt ingest (2026-11-13, KathanP19, GPL-3.0, technology-shaped subset only — vuln-class dirs excluded per shape rule): dns +6 (dangling-CNAME takeover verification, new coverage), wordpress +4 (CVE-2018-6389 gate corrected to NVD's through-4.9.2), graphql/jwt/drupal/http-proxy +1 each; oauth all-dupes. jira source dir link-only; aem flagged as unit-proposal candidate (owner-gated).
 
 New unit — [[aem]] (Adobe Experience Manager, upstream-only from HowToHunt CMS source + Adobe PSIRT-verified history; dispatch CVE hints refuted via CVE Program API — trap note in Phase 5).
+
+JWT supplement 8 (2026-12-15, Intigriti article deltas): [[jwt-bug-bounty]] additions-only — two-segment missing-signature variant (8.1), kid URL-fetch SSRF + NoSQL rungs (8.2), OSINT hardcoded-secret hunting via GitHub code search and dorking (8.3), non-session JWT scope: password-reset/confirmation/invitation/object tokens (8.4), payload-hygiene-alone-is-informative reporting note (8.5). Source was already in References; five unmapped deltas closed. Version 0.4 → 0.5.
