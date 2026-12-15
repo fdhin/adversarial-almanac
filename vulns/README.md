@@ -118,3 +118,28 @@ GHSA-qx2h-p95p-57w8) verified against its GitHub advisory record at
 write time. Also owner-approved and queued for child authoring against
 the same source: header-injection (the CRLF family), clickjacking,
 tabnabbing, http-parameter-pollution, cookie-padding.
+
+aw-junaid sweep wave 1 (2026-12-15, 4 children, 15 class playbooks,
+additions-only): 109 verified deltas — ssrf +7 (v1.4: Alibaba ECS
+metadata branch, Azure managed-identity endpoint, IMDS aux paths,
+NO_PROXY egress-proxy bypass class, SAML-fetch product homes, EspoCRM
+CVE-2026-33534 two-parser instance, FFmpeg/HLS ingest), cors +5
+(Glances CVE-2026-33533 + CVE-2026-46608 trap note, JSONP pre-CORS
+read channel, OAuth code-theft chain), csrf +4 (HPP token bypass,
+rotation-reuse, multi-step forgery, XSRFProbe), request-smuggling +6
+(chunk-extension desync family: Kestrel CVE-2025-55315 / Netty
+CVE-2025-58056 / Jetty CVE-2026-2332; Pingora CVE-2025-4366 CL.0
+gadget; h2c smuggling), xss +10 (n8n CVE-2026-27578, reflected-CSP
+policy injection), ssti +9, sql-injection +7, xxe +5, lfi +12,
+file-upload +10, deserialization +9, prototype-pollution +9,
+race-condition +12 (First-Sequence Sync, WebSocket races, racepwn),
+cache-attack +5 (WCDE, SameSite delivery matrix), access-control +16
+(reference-representation confusion family). ~50 primary-source
+verifications; source errors caught at the gate: Pingora fixed 0.5.0
+(not 0.8.0), Jetty 11.0.29 (not 11.0.28), WSO2 CVE-2024-8010 is
+vendor-Low (not Critical), Ivanti CVE-2024-22024 no confirmed ITW,
+phantom CVE-2026-57077 (real: CVE-2024-57077), ownCloud CVE-2023-49103
+wrong-class, "SVG via img executes script" false as stated, CVE-2018-7600
+is not CSRF. Session-fixation sources assessed: do not fit
+access-control — placement question open (session-management class?).
+~346 source claims verified as already covered (dupes).

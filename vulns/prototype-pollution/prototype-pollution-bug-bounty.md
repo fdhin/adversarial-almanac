@@ -2,10 +2,10 @@
 class: prototype-pollution
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (Prototype pollution client-side and server-side; server-side black-box detection — status/json-spaces/charset overrides; RCE via child_process shell/execArgv/input; accessed 2026-12-02), Node.js CLI documentation (--disable-proto=delete|throw; accessed 2026-12-02), MDN (Object.create(null), Object.freeze, JSON.parse __proto__ handling, Map; accessed 2026-12-02), USENIX Security '23 Node gadget research (Scherbakov et al.; accessed 2026-12-02), HackTricks + PortSwigger Daily Swig (Node RCE gadgets, Python class pollution sibling; accessed 2026-12-02); corpus: 3 writeup files (marker-gated; internal coverage ledger)"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: Express ETag and Fastify content-type detection oracles, JSON unicode-escape filter bypass, child_process env gadget variant, four advisory-verified product CVEs, tool names — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (Prototype pollution client-side and server-side; server-side black-box detection — status/json-spaces/charset overrides; RCE via child_process shell/execArgv/input; accessed 2026-12-02), Node.js CLI documentation (--disable-proto=delete|throw; accessed 2026-12-02), MDN (Object.create(null), Object.freeze, JSON.parse __proto__ handling, Map; accessed 2026-12-02), USENIX Security '23 Node gadget research (Scherbakov et al.; accessed 2026-12-02), HackTricks + PortSwigger Daily Swig (Node RCE gadgets, Python class pollution sibling; accessed 2026-12-02); corpus: 3 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: rewritten from aw-junaid/bug-bounty (Prototype Pollution methodology + cheat sheet; MIT; accessed 2026-12-15) — additions-only, deltas verified against NVD/GHSA/vendor advisories and YesWeHack research"
 ---
 
 # Prototype Pollution Methodology
@@ -411,3 +411,94 @@ from own-property checks or null-prototype config.
 - HackTricks + PortSwigger Daily Swig — Node RCE gadget forms and the
   Python class-pollution sibling (`__class__`/`__globals__` chains) —
   accessed 2026-12-02.
+
+## Supplement (2026-12-15) — additions from a third-party prototype-pollution methodology
+
+Source: aw-junaid/bug-bounty (Prototype Pollution methodology plus
+cheat sheet; MIT; accessed 2026-12-15), rewritten to vault conventions.
+Diff verdict: source shapes and both notations, the console canary, the
+`json spaces`/`status`/charset detection table, the `child_process`
+gadget forms, DOM Invader usage, key-filter bypasses, the Python
+sibling, and remediation are already covered in Phases 0–4; only the
+deltas below survive. The sources' per-library client-side gadget
+payloads (lodash `sourceURL`, Vue directives, Handlebars, Pug) are
+gadget-catalog material owned by the technology vault's units and were
+not imported; a mixed-case accessor (`__PROTO__` — property names are
+case-sensitive, so it pollutes nothing) and an unverified `ppfuzz 2.0`
+feature set were refused. Oracle facts verified against the YesWeHack
+research post; CVE facts against NVD/GHSA/vendor advisories
+(2026-12-15).
+
+### Two more black-box server-side oracles (extend the 1.2 table)
+
+- **Express conditional-request oracle** (documented against Express
+  4.18.2) — capture the response ETag, deliver the pollution payload,
+  then resend the original request with `If-None-Match`. A clean
+  process answers `304 Not Modified`; a polluted one re-answers `200`
+  with the same ETag, because the conditional-match path now reads a
+  property the prototype supplies. Reset as with the other probes.
+- **Fastify content-type reflection oracle** (documented against
+  Fastify 4.13.0) — send the probe request with an extra Content-Type
+  parameter (`Content-Type: application/json; polluted=true`); a
+  polluted process reflects the extra parameter back in the response's
+  Content-Type, a clean one does not.
+
+Both extend the principle behind the existing table — pollute a
+formatting or negotiation property the framework reads and observe it
+in a response — and both are fingerprint-gated (Express versus
+Fastify) like the rest of the table.
+
+### Filter addition — JSON unicode-escaped accessor names
+
+A key filter matching the literal `__proto__` against the raw JSON text
+is defeated by JSON unicode escapes: the payload key
+`\u005f\u005fproto\u005f\u005f` reconstructs to `__proto__` inside the
+JSON parser, after the check ran. Same decode-hop disagreement as the
+URL-encoding row of Phase 3 — the check and the parser disagree about
+one decode layer.
+
+### `child_process` — the `env` variant (extend 2.3)
+
+Beyond the three forms in 2.3: polluting `env` supplies an inherited
+environment object to any spawn, so `NODE_OPTIONS` startup flags
+(`--require`/`--import` a module or data URL, or a
+`/proc/self/fd`-style self-reference) ride into child Node processes
+through the environment rather than the option property. Same
+version-fragility as the sibling forms; the exact chains remain the
+technology vault's Node unit.
+
+### Class instances in product history (advisory-verified 2026-12-15)
+
+- **@orpc/client before 1.13.6, CVE-2026-28794** (fixed 1.13.6) — the
+  RPC client's JSON deserializer
+  (`StandardRPCJsonSerializer.deserialize`) accepted `__proto__` and
+  `constructor` keys carried in its `meta` and `maps` arrays, giving
+  unauthenticated callers an `Object.prototype` write that persists for
+  the process lifetime (CWE-1321). A JSON-body source of exactly the
+  0.2 shape, in a modern package.
+- **Qwik @builder.io/qwik-city before 1.19.0, CVE-2026-25150** (fixed
+  1.19.0) — the `formToObj` middleware built nested objects from
+  dot-notation form field names without rejecting the accessor keys:
+  unauthenticated POST bodies pollute `Object.prototype`. A form-body
+  source; dot-notation parsers deserve the same suspicion as the
+  query-string parsers of 0.1.
+- **utils-extend 1.0.8, CVE-2024-57077** — a plain `extend()` merge
+  that accepts a `__proto__` payload: the merge-utility archetype at
+  library scale. (The sources also cite this as CVE-2026-57077 — a
+  misdated duplicate ID that resolves nowhere; the 2024 record is the
+  real one.)
+- **Adobe Acrobat Reader, CVE-2026-34621** (through 24.001.30356 and
+  through 26.001.21367; CISA KEV) — prototype pollution inside the
+  PDF JavaScript engine reaching arbitrary code execution from a
+  crafted document. The class lives in any ECMAScript host:
+  fingerprint the scripting environment — browser, Node, or an
+  engine-embedded host — not just the web framework.
+
+### Appendix addition
+
+- **pp-finder** (YesWeHack) — static analysis of a JavaScript codebase
+  for gadget candidates (reads of properties that may be inherited):
+  the code-analysis complement to DOM Invader's dynamic scan. The
+  client-side source sweepers (PPScan, ppfuzz, ppmap-class
+  URL/fragment scanners) batch the canary injection across pages —
+  vocabulary and sweep aids, still not proof a property is a gadget.
