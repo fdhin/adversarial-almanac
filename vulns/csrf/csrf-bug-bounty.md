@@ -2,10 +2,10 @@
 class: csrf
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (CSRF overview, Bypassing CSRF token validation, Bypassing SameSite restrictions, How to prevent CSRF; accessed 2026-12-02), OWASP Cross-Site Request Forgery Prevention Cheat Sheet (synchronizer token, signed vs naive double-submit, custom headers, Fetch Metadata, origin verification; accessed 2026-12-02), Chromium SameSite FAQ + February 2020 SameSite blog (Lax-by-default, Lax+POST two-minute window; accessed 2026-12-02), MDN CORS-safelisted request header / simple requests and Sec-Fetch-Site reference, W3C Fetch Metadata Request Headers (accessed 2026-12-02); corpus: 23 writeup files (marker-gated; internal coverage ledger); rewritten, not imported"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: token parameter-pollution and rotation-reuse bypasses, sequenced multi-step forgery, XSRFProbe — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (CSRF overview, Bypassing CSRF token validation, Bypassing SameSite restrictions, How to prevent CSRF; accessed 2026-12-02), OWASP Cross-Site Request Forgery Prevention Cheat Sheet (synchronizer token, signed vs naive double-submit, custom headers, Fetch Metadata, origin verification; accessed 2026-12-02), Chromium SameSite FAQ + February 2020 SameSite blog (Lax-by-default, Lax+POST two-minute window; accessed 2026-12-02), MDN CORS-safelisted request header / simple requests and Sec-Fetch-Site reference, W3C Fetch Metadata Request Headers (accessed 2026-12-02); corpus: 23 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; supplement 1 2026-12-15: aw-junaid/bug-bounty (methodology + CSRF cheatsheet; MIT; accessed 2026-12-15), diff-first, additions-only — XSRFProbe verified against the 0xInfection repo and PyPI; the source's CVE-2018-7600 CSRF claim checked against Drupal SA-CORE-2018-002 analyses and refused as a miscitation (render-array RCE, not CSRF)"
 ---
 
 # Cross-Site Request Forgery (CSRF) Methodology
@@ -452,3 +452,43 @@ implementation rather than re-rolling it.
   (accessed 2026-12-02)
 - W3C — Fetch Metadata Request Headers:
   https://www.w3.org/TR/fetch-metadata/ (accessed 2026-12-02)
+
+## Supplement (2026-12-15) — aw-junaid reference sweep
+
+Source: aw-junaid/bug-bounty (methodology + CSRF cheatsheet; MIT;
+accessed 2026-12-15); additions verified against primary sources.
+Diff verdict: the pair is a subset of this file — token
+removal/blank/invalid, method conversion, `_method` override,
+cross-session tokens, double-submit, Referer stripping, null origin,
+the `text/plain` JSON transport, GET triggers, login CSRF, the
+SameSite bypass table, and the framework-middleware dispatch. Deltas
+that survived:
+
+- **Parameter pollution on the token parameter (3.1 addition).**
+  Submit the token field twice in one body — one occurrence carrying
+  the legitimate token, one carrying an attacker value. Frameworks
+  and servers differ on which duplicate wins parsing (last, first,
+  or comma-joined), and validation can read a different occurrence
+  than the application logic does. Map the parser's
+  duplicate-parameter policy first, then place the attacker value in
+  the occurrence validation ignores.
+- **Token reuse across rotation (3.1 addition).** Where tokens are
+  regenerated per form render, replay a previously-valid token after
+  forcing regeneration: a validator that accepts any token issued to
+  the session — rather than exactly the current one — keeps the
+  forgery alive. Fetch the form twice, submit the older token.
+- **Sequenced multi-step forgery (Phase 1 note).** Two-step actions
+  (initiate, then confirm) are forgeable as a chain from one page by
+  scripting the requests in sequence — but only while every step's
+  parameters stay attacker-known. A confirm step gated by a
+  server-issued secret the attacker cannot read (a reset token
+  mailed to the victim) breaks the chain; that step is not a CSRF
+  surface. State the which-parameters-known boundary in the report.
+- **XSRFProbe (appendix addition).** Automated CSRF audit toolkit
+  (PyPI; 0xInfection) that crawls forms and runs the systematic
+  bypass battery — method switch, token omission, cross-session
+  replay, non-session cookie binding, naive double-submit,
+  Origin/Referer null and subdomain tricks, method override,
+  content-type variants — with per-finding PoC generation. It
+  submits real forms on real sessions: scope it like any
+  state-changing tool, never against accounts you do not own.

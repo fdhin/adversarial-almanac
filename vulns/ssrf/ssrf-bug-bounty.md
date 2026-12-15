@@ -2,9 +2,10 @@
 class: ssrf
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.3
-source: "authored to vault conventions; facts verified against upstream sources 2026-11-28; v1.1 additions imported from owner-supplied methodology (Danish original, 2026-11-28; English rewrite, additions-only); v1.2: external technical review applied (2026-11-28); v1.2.1: reviewer fact-check refinements; v1.3: ECS container-credential and renderer branches (additions-only, 2026-11-28)"
-provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); v1.1: owner methodology import (credential forwarding, authority gap, severity rubric, triage intake, scope discipline); v1.2: external review — evidence discipline, secure-example redesign, trigger/observability taxonomy fix; v1.2.1: fact-check pass — definition narrowed to the destination-policy failure, terminology refined; v1.3: container-credential family, ECS agent introspection, renderer confused-deputy model, scheme-availability matrix, filter resolver-shape bypasses, and downgrade pre-emption added — sources: AWS SDK Reference (container credentials endpoint), AWS security bulletin AWS-2025-018 (ECS agent introspection), AWS ECS Developer Guide (task metadata endpoints v2/v4), Latacora (ECS on EC2 IMDS hardening), Black Hills InfoSec (PDF-generator SSRF hunting), pdf4.dev (HTML-to-PDF SSRF), Chrome DevTools documentation (remote debugging); all accessed 2026-11-28)"
+version: 1.4
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-11-28; v1.1 additions imported from owner-supplied methodology (Danish original, 2026-11-28; English rewrite, additions-only); v1.2: external technical review applied (2026-11-28); v1.2.1: reviewer fact-check refinements; v1.3: ECS container-credential and renderer branches (additions-only, 2026-11-28); supplement 1 2026-12-15: Alibaba/Azure/AWS metadata completions, NO_PROXY egress bypass, SAML and EspoCRM product homes, FFmpeg-HLS surface, ssrf_proxy — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream: PortSwigger Web Security Academy (SSRF, Blind SSRF; accessed 2026-11-28), AWS EC2 User Guide (IMDSv2; accessed 2026-11-28), YesWeHack SSRF guide (GCP/Azure metadata endpoint forms; accessed 2026-11-28); corpus: 26 writeup files (marker-gated; internal coverage ledger); v1.1: owner methodology import (credential forwarding, authority gap, severity rubric, triage intake, scope discipline); v1.2: external review — evidence discipline, secure-example redesign, trigger/observability taxonomy fix; v1.2.1: fact-check pass — definition narrowed to the destination-policy failure, terminology refined; v1.3: container-credential family, ECS agent introspection, renderer confused-deputy model, scheme-availability matrix, filter resolver-shape bypasses, and downgrade pre-emption added — sources: AWS SDK Reference (container credentials endpoint), AWS security bulletin AWS-2025-018 (ECS agent introspection), AWS ECS Developer Guide (task metadata endpoints v2/v4), Latacora (ECS on EC2 IMDS hardening), Black Hills InfoSec (PDF-generator SSRF hunting), pdf4.dev (HTML-to-PDF SSRF), Chrome DevTools documentation (remote debugging); all accessed 2026-11-28); supplement 1 2026-12-15: aw-junaid/bug-bounty (methodology + SSRF cheatsheet; MIT; accessed 2026-12-15), diff-first, additions-only — Alibaba ECS metadata and Azure managed-identity facts verified against vendor docs, CVE-2024-21893 against NVD/CISA KEV, CVE-2025-62718 plus its patch-bypass follow-up against GitHub advisories GHSA-3p68-rc4w-qgx5/GHSA-pmwg-cvhr-8vh7, CVE-2026-33534 against GHSA-h7gx-8gwv-7g73, ssrf_proxy against the bcoles repo"
 ---
 
 # Server-Side Request Forgery (SSRF) Methodology
@@ -713,3 +714,72 @@ is made, or fix the destination entirely (Design A).
   no-OAST environments.
 - **Burp Repeater / Intruder** — manual iteration and scripted port
   sweeps through the confirmed fetch.
+
+## Supplement (2026-12-15) — aw-junaid reference sweep
+
+Source: aw-junaid/bug-bounty (methodology + SSRF cheatsheet; MIT;
+accessed 2026-12-15); additions verified against primary advisories.
+Diff verdict: the pair is dominated by material 0.2–4.3 already owns
+(parameter lexicon, import/webhook/PDF surfaces, loopback encodings,
+allowlist/redirect/rebinding bypasses, gopher delivery, the
+AWS/GCP/Azure/ECS metadata branches, remediation posture). Deltas
+that survived verification:
+
+- **Alibaba ECS metadata (new 4.2 branch).** The metadata service
+  answers at `http://100.100.100.200/latest/meta-data/` — an address
+  Alibaba routes only inside the instance's virtual network. Default
+  ("normal") mode is token-free plain GET, the IMDSv1-equivalent
+  posture, with RAM role credentials under
+  `ram/security-credentials/`; a 403 on the plain GET means the
+  IMDSv2-equivalent hardening mode is on, which gates metadata
+  behind a token minted by `PUT /latest/api/token` with
+  `X-aliyun-ecs-metadata-token-ttl-seconds`, replayed as
+  `X-aliyun-ecs-metadata-token`. Bare-URL SSRF completes the chain
+  only in normal mode — check which mode answers before claiming
+  credential reach.
+- **Azure managed-identity credentials (4.2 completion).** Beyond the
+  instance document, the credential-bearing IMDS path is
+  `/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/`
+  under the same `Metadata: true` header — a GET with one custom
+  header, so header-capable SSRF lands a bearer token directly.
+- **AWS IMDS reads beyond the role credentials (4.2).**
+  `/latest/user-data/` (bootstrap scripts — secrets planted at
+  launch), `/latest/dynamic/instance-identity/document` (the signed
+  identity document feeding verification and licensing chains), and
+  `/latest/meta-data/public-keys/0/openssh-key` (the deployed key)
+  round out the high-value paths once a tokened or token-free reach
+  is confirmed.
+- **Egress-proxy NO_PROXY bypasses (new Phase 3 class).** Where the
+  defense is an egress proxy with `NO_PROXY` loopback exceptions, the
+  exception match is string comparison without hostname
+  normalization. axios (CVE-2025-62718, fixed 1.15.0/0.31.0) proxied
+  `localhost.` — the trailing-dot FQDN form — and `[::1]` straight
+  past `NO_PROXY=localhost,127.0.0.1,::1`; the first fix recognized
+  only 127.0.0.1, so any other 127.0.0.0/8 address kept riding the
+  proxy until 1.15.1. Test trailing-dot, bracketed-IPv6, and
+  non-.1 loopback literals against proxy-based egress controls: a
+  mismatched host takes the proxied route instead of the exempted
+  direct one.
+- **Fetch-by-design product homes with named CVEs (0.3).** SAML
+  endpoints that fetch URLs derived from attacker-supplied assertion
+  metadata: Ivanti Connect Secure / Policy Secure 9.x and 22.x and
+  Neurons for ZTA, CVE-2024-21893 — SSRF in the SAML component,
+  reachable without authentication, exploited in the wild (CISA KEV
+  listing, January 2024). Image-from-URL attachment upload: EspoCRM
+  before 9.3.4, CVE-2026-33534 — the internal-host check validated
+  with PHP `filter_var(FILTER_VALIDATE_IP)`, which does not
+  recognize octal `0177.0.0.1`, fell through to a DNS lookup that
+  returned nothing, and cleared the host, while the cURL fetcher
+  normalized the same literal to loopback — a named instance of the
+  validator/fetcher two-parser seam (2.2).
+- **FFmpeg/HLS ingestion (0.2 sharpening).** Video transcoding that
+  consumes user-supplied playlists fetches every segment URI
+  server-side: an attacker-authored HLS manifest makes the transcoder
+  itself the fetcher, and the upload of the playlist — not any URL
+  parameter — is the entry point.
+- **ssrf_proxy (appendix addition).** With a confirmed, repeatable
+  fetch, ssrf_proxy (bcoles) re-formats client HTTP requests into the
+  vulnerable parameter and strips the response back for the client,
+  turning the SSRF into a general proxy that browsers, proxychains,
+  and scanners can ride. High-volume by construction — the Phase 1
+  scope discipline applies twice over.

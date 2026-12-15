@@ -2,10 +2,10 @@
 class: race-condition
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (Race conditions — taxonomy, predict/probe/prove methodology, Turbo Intruder gate API, connection warming; accessed 2026-12-02), PortSwigger Research 'Smashing the state machine' and 'The single-packet attack' (James Kettle, 2023 — single-packet mechanism, last-byte sync, sub-state model, 20–30 request scale, server-side jitter; accessed 2026-12-02), PortSwigger blog 'New techniques and tools for web race conditions' (Burp 2023.9 'Send group in parallel'; accessed 2026-12-02), Van Goethem et al. timeless timing attacks (USENIX Security 2020), RFC 7230 §6.3.2 (HTTP/1.1 pipelining / in-order responses), RFC 9113 (HTTP/2 multiplexing); corpus: 10 writeup files (marker-gated; internal coverage ledger); rewritten, not imported"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: First Sequence Sync scale-out, WebSocket race surface, non-Burp burst tools, verified CVE anchors, RacerD — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (Race conditions — taxonomy, predict/probe/prove methodology, Turbo Intruder gate API, connection warming; accessed 2026-12-02), PortSwigger Research 'Smashing the state machine' and 'The single-packet attack' (James Kettle, 2023 — single-packet mechanism, last-byte sync, sub-state model, 20–30 request scale, server-side jitter; accessed 2026-12-02), PortSwigger blog 'New techniques and tools for web race conditions' (Burp 2023.9 'Send group in parallel'; accessed 2026-12-02), Van Goethem et al. timeless timing attacks (USENIX Security 2020), RFC 7230 §6.3.2 (HTTP/1.1 pipelining / in-order responses), RFC 9113 (HTTP/2 multiplexing); corpus: 10 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; supplement 1 2026-12-15: aw-junaid/bug-bounty race-condition methodology + cheatsheet, diff-first (core single-packet/last-byte/burst material duplicates Phases 1-3; deltas: First Sequence Sync, WebSocket races, tool fallbacks, CVE anchors, RacerD, atomic idioms) — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
 ---
 
 # Race Condition Methodology
@@ -412,3 +412,122 @@ what you report.
   single-packet attack builds on — referenced.
 - RFC 7230 §6.3.2 (HTTP/1.1 pipelining, in-order response delivery) and
   RFC 9113 (HTTP/2 stream multiplexing) — accessed 2026-12-02.
+
+## Supplement (2026-12-15) — scale-out, sockets, source review, field anchors
+
+Source: aw-junaid/bug-bounty, race-condition methodology + cheatsheet
+(MIT; accessed 2026-12-15), mined diff-first. Diff verdict: the sources'
+core — TOCTOU framing, the vulnerable-operation table, single-packet
+attack, last-byte sync, burst reliability, atomic remediation — is
+covered by Section 1 and Phases 0-3; the surviving deltas are collected
+here, each verified against a primary source. The source's
+kernel/filesystem items (a kernel exec TOCTOU, a ksmbd RPC-handle
+race, a Rust crate TOCTOU) are off-scope for this web playbook and were
+not written.
+
+**First Sequence Sync — when 20-30 synchronized requests are not
+enough.** The single-packet attack caps at roughly 20-30 requests
+because one TCP packet soft-limits near 1,500 bytes; limit overruns
+that need thousands of near-simultaneous attempts (one-time-token
+authentication whose attempt cap the race itself must outrun) exceed
+it. First Sequence Sync (RyotaK, GMO Flatt Security, 2024) removes the
+cap by combining two transport behaviors:
+
+- **IP fragmentation (RFC 791)** — a large TCP packet split into IP
+  fragments is not passed to the target's TCP layer until every
+  fragment arrives, so a synchronized logical send can carry a TCP
+  payload up to 65,535 bytes.
+- **TCP sequence-number reordering (RFC 9293)** — TCP delivers
+  segments in sequence order; withhold the segment carrying the FIRST
+  sequence number, send every other (fragmented) segment, and the
+  server buffers the out-of-order data and processes nothing until the
+  held-back segment lands — at which point every request completes at
+  once.
+
+Mechanics: open the HTTP/2 streams, pre-send each request minus its
+final byte, pack the final bytes into large fragmented TCP packets, and
+release the first-sequence-number packet last. Everything rides ONE TCP
+connection, so the per-connection `SETTINGS_MAX_CONCURRENT_STREAMS` is
+the hard ceiling — read it before betting on the technique (defaults:
+Apache httpd 100, nginx 128, Go 250, nghttp2 and Node.js effectively
+unlimited; RFC 9113's initial value is unlimited). Public PoCs drive
+plaintext HTTP/2 (h2c); TLS support is not implemented, which excludes
+servers that will not speak prior-knowledge h2c. Treat it as the
+escalation path for wide-window limit overruns, not the default —
+Phase 1.2 remains the first move.
+
+**WebSocket races.** The WebSocket Turbo Intruder extension (BApp)
+brings Turbo Intruder-style scripting to WS endpoints; its default
+engine batches messages over a single connection (throughput, not
+concurrency) and is useless for races. The THREADED engine opens one
+worker thread per WebSocket connection and fires messages in parallel —
+the shape to use against message handlers that share server-side state
+(token reuse, double-spend, state desync). Start from the extension's
+race-condition example template and set concurrency in `config()`.
+
+**Burst tooling outside Burp.** When the loop cannot run through Burp:
+race-the-web (config-file targets, per-target request counts, REST/CI
+integration); racepwn (librace C core with a Go front-end over a JSON
+config — parallel mode with a delayed final chunk, pipeline mode);
+plain asyncio with an HTTP/2-capable client (httpx) or aiohttp; GNU
+parallel / xargs -P / curl background loops for quick triage. Flooding
+is the least precise burst class — per-connection latency and jitter
+spread the arrivals — so reserve it for wide windows (queue-backed or
+batch check-then-act) and re-confirm anything it surfaces with a
+synchronized technique.
+
+**Field anchors (advisory-verified).**
+
+- **CVE-2024-58248** — nopCommerce takes no lock during order
+  placement, so single-use gift cards redeem multiple times. Operator
+  shape: two sessions, same gift-card code, both carts driven to the
+  confirm step, then parallel confirmations against
+  `/checkout/OpcConfirmOrder/` — each request reads the card balance
+  before either write lands, and the balance overdraws.
+- **CVE-2024-53476** — SimplCommerce checkout race: concurrent
+  checkouts oversell limited stock. The advisory gates the flaw to a
+  specific source commit — a research finding about the codebase, not a
+  deployed-version gate.
+- **CVE-2025-54550** — Apache Airflow: the documentation's
+  `example_xcom` example implemented an unsafe XCom-read pattern that a
+  UI user with XCom-edit rights could race into arbitrary code
+  execution on workers. Shipped releases were unaffected — deployments
+  that copied the documented pattern were; the 3.2.0 documentation
+  ships the hardened example, and the vendor rates the issue Low (UI
+  users are already trusted). Transferable lesson: documentation
+  examples become production code — audit the copied pattern, not just
+  the release.
+
+**Source-review aid (the `confirmed-in-code` path).** RacerD (Facebook
+Infer, `infer --racerd-only`) statically flags data races in Java, C++
+and Objective-C: unprotected writes (write-write), read/write races,
+and interface-not-thread-safe (calls to un-annotated interfaces from
+thread-safe contexts). Its annotations encode what the developers
+believed — `@ThreadSafe` (check this class and its subclasses),
+`@ThreadConfined` (single-thread assumption), `@Functional` (benign
+race, same return value), `@ReturnsOwnership` (freshly owned object).
+A class annotated `@ThreadSafe` whose guard reads a field, compares
+it, and writes it in separate statements is exactly the shape Phase 0
+predicts.
+
+**Remediation addendum — datastore-native atomic idioms.** The
+conditional UPDATE in the Phase 4 code pair has per-datastore
+equivalents worth naming in a report: Redis `DECRBY` returns the
+post-decrement value (judge sufficiency from the return, never from a
+prior read), and MongoDB `updateOne` with a `$gte` filter plus `$inc`
+makes the guard and the mutation one operation. In ORM terms, prefer
+the framework's atomic increment / conditional-update API over
+read-modify-write on a fetched model.
+
+**Surface note.** The partial-construction class (Phase 2) also fires
+on uploads: a file can be served from the uploads path between the
+write and the validation pass that deletes it — poll the served URL in
+a tight loop while the upload is in flight.
+
+Verified against: NVD CVE-2024-58248 and CVE-2024-53476 records;
+Apache Airflow vendor advisory for CVE-2025-54550; RyotaK, "Beyond the
+Limit: Expanding single-packet race condition with a first sequence
+sync" (GMO Flatt Security, 2024); PortSwigger's WebSocket Turbo
+Intruder research post and the extension's documentation;
+racepwn/racepwn and TheHackerDev/race-the-web READMEs; fbinfer's
+RacerD documentation. All accessed 2026-12-15.

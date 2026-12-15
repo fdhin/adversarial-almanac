@@ -2,10 +2,10 @@
 class: sql-injection
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (SQL injection, Blind SQL injection, UNION attacks, Examining the database, SQL injection cheat sheet; accessed 2026-12-02), sqlmap usage documentation (--technique BEUSTQ codes, --level/--risk, enumeration and tamper flags; accessed 2026-12-02); corpus: 54 writeup files (marker-gated; internal coverage ledger); dialect matrix (comment tokens, concatenation operators, version queries, conditional-error forms, time-delay functions, out-of-band primitives) verified against the PortSwigger cheat sheet; stacked-query driver policy cross-checked against driver documentation and SQL injection knowledge bases"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: MySQL versioned comments, engine error-channel vectors, timing/SQLite gap notes, sqlmap flag and tamper additions, product-CVE anchor — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (SQL injection, Blind SQL injection, UNION attacks, Examining the database, SQL injection cheat sheet; accessed 2026-12-02), sqlmap usage documentation (--technique BEUSTQ codes, --level/--risk, enumeration and tamper flags; accessed 2026-12-02); corpus: 54 writeup files (marker-gated; internal coverage ledger); dialect matrix (comment tokens, concatenation operators, version queries, conditional-error forms, time-delay functions, out-of-band primitives) verified against the PortSwigger cheat sheet; stacked-query driver policy cross-checked against driver documentation and SQL injection knowledge bases; supplement 1 2026-12-15: aw-junaid/bug-bounty SQL Injection.md and SQL-Injection.md cheatsheet (MIT; accessed 2026-12-15) — delta verified against NVD/MITRE CVE-2024-36840 and sqlmap usage documentation; additions-only"
 ---
 
 # SQL Injection Methodology
@@ -509,3 +509,73 @@ for identifiers, least privilege) is the control-side reference.
 - sqlmap usage documentation
   (https://github.com/sqlmapproject/sqlmap/wiki/Usage), accessed
   2026-12-02.
+
+## Supplement (2026-12-15) — MySQL versioned comments, error-channel vectors, engine-gap notes, sqlmap flags
+
+Source: aw-junaid/bug-bounty SQLi methodology and cheatsheet,
+rewritten, additions-only. Both sources largely duplicate the phases
+above — context classification, the channel decision table, UNION
+mechanics, the dialect matrix, OOB triggers, and the filter-evasion
+families. Seven deltas survived the diff; CVE-2024-36840 was verified
+against its NVD/MITRE record, the sqlmap flags against the usage
+documentation.
+
+1. **MySQL versioned (executable) comments.** `/*!50000SELECT*/ ...`
+   executes on MySQL when the server version is at or above the
+   embedded number (50000 = 5.0.0) and is a plain comment on every
+   other engine — simultaneously a keyword-hiding evasion (the banned
+   keyword sits inside a comment as far as the filter sees) and a
+   MySQL-vs-rest fingerprint. It composes into any keyword position
+   (`/*!50000UNION*/ /*!50000SELECT*/`), and nested variants
+   (`/*!12345UNION/*/*/`) survive filters that strip one comment
+   layer.
+
+2. **Error-channel vectors by engine.** 2.4's generic CAST trick has
+   engine-native forms that print the value in the error text: MySQL
+   `EXTRACTVALUE(1,concat(0x7e,(SELECT ...),0x7e))` and `UPDATEXML`
+   (XPATH errors echo the concatenated string; 5.1+), plus the
+   GTID/geometry family on 5.6+; SQL Server `1=CONVERT(int,(SELECT
+   ...))` and `FOR XML PATH('')` concatenation; PostgreSQL
+   `CAST((SELECT ...) AS int)`; Oracle `XMLType` and
+   `CTXSYS.DRITHSX.SN` error forms. A verbose error channel turns
+   per-bit blind extraction into one-shot reads.
+
+3. **Timing when SLEEP is blocked.** Filters and WAFs blacklist the
+   sleep primitives by name; the delay is still purchasable: MySQL
+   `BENCHMARK(10000000,MD5('a'))` or a self-joined `COUNT(*)` over
+   information_schema; PostgreSQL a `generate_series` cross join.
+   These burn CPU rather than sleep — baseline generously and use the
+   smallest delay that clears the noise floor.
+
+4. **SQLite gap in the 1.4 matrix.** SQLite-backed endpoints
+   (embedded products, mobile APIs) have no SLEEP primitive: time
+   channel via heavy comparisons —
+   `LIKE('ABCDEFG',UPPER(HEX(RANDOMBLOB(50000000))))` — string
+   concatenation is `||`, and the schema lives in `sqlite_master`
+   rather than information_schema.
+
+5. **sqlmap flags the appendix omits.** `--forms` parses and tests
+   page forms directly; `--crawl` walks the app for injectable
+   parameters; `--data` fixes the POST body (mark the target with
+   `*`); `--cookie` carries the session; `--dbms` pins the engine;
+   `--random-agent` rotates the User-Agent; `--threads`
+   parallelises; `--check-waf` / `--identify-waf` fingerprint the WAF
+   before you commit to a technique; `--search -C password,card`
+   locates named columns database-wide; `--file-read` /
+   `--file-write` / `--file-dest` drive the file channel;
+   `--safe-url` with `--safe-freq` interleaves benign requests to
+   survive lockout logic. Canonical tampers to try before custom
+   ones: `space2comment` (spaces to `/**/`), `randomcase`, `between`
+   (operator substitution), `chardoubleencode`.
+
+6. **Cross-engine database enumeration.** The database list has
+   engine-native sources beyond information_schema: `pg_database`
+   (PostgreSQL), `master..sysdatabases` (SQL Server); once DBA reach
+   is established, MySQL's `mysql.user` enumerates accounts directly.
+
+7. **Advisory-verified product home.** Boelter Blue System Management
+   1.3 — CVE-2024-36840: boolean, time-based, and UNION injection in
+   `news_details.php?id`, `location_details.php?id`, and
+   `services.php?section`. One product, three parameters, three
+   channels — a worked instance of 1.2's channel table on a single
+   codebase.

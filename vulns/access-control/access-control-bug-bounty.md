@@ -2,10 +2,10 @@
 class: access-control
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (Access control vulnerabilities and privilege escalation — vertical/horizontal/context-dependent taxonomy, IDOR, parameter/platform misconfiguration, Referer/location controls, multi-step flaws; accessed 2026-12-02), OWASP API Security Top 10 2023 (API1 BOLA, API5 BFLA, API3 BOPLA — object/function/property levels, attack scenarios, prevention; accessed 2026-12-02), OWASP Top 10 2021 A01 Broken Access Control (CWE mappings, common weakness list; accessed 2026-12-02), OWASP Authorization Cheat Sheet (deny-by-default, enforce server-side; accessed 2026-12-02), PortSwigger/Autorize README (replay-and-compare model, enforcement detectors, status strings; accessed 2026-12-02), Symfony/Express/ASP.NET Core method-override documentation (X-HTTP-Method-Override, _method; accessed 2026-12-02); corpus: 9 writeup files (marker-gated; internal coverage ledger)"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: reference-representation bypass family (array/object wrap, HPP, sentinels, format and version shifts, location mismatch), IDOR tooling additions — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (Access control vulnerabilities and privilege escalation — vertical/horizontal/context-dependent taxonomy, IDOR, parameter/platform misconfiguration, Referer/location controls, multi-step flaws; accessed 2026-12-02), OWASP API Security Top 10 2023 (API1 BOLA, API5 BFLA, API3 BOPLA — object/function/property levels, attack scenarios, prevention; accessed 2026-12-02), OWASP Top 10 2021 A01 Broken Access Control (CWE mappings, common weakness list; accessed 2026-12-02), OWASP Authorization Cheat Sheet (deny-by-default, enforce server-side; accessed 2026-12-02), PortSwigger/Autorize README (replay-and-compare model, enforcement detectors, status strings; accessed 2026-12-02), Symfony/Express/ASP.NET Core method-override documentation (X-HTTP-Method-Override, _method; accessed 2026-12-02); corpus: 9 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: aw-junaid/bug-bounty IDOR methodology + cheatsheet, diff-first (differential, lexicons, override/Referer/case bypasses and remediation duplicate Phases 0-3; delta: representation-confusion bypass family + tooling; sources' unverifiable company/year case attributions dropped) — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
 ---
 
 # Broken Access Control Methodology
@@ -491,3 +491,76 @@ decision; legitimate owner access still works.
 - Symfony, Express `method-override`, ASP.NET Core
   `UseHttpMethodOverride` documentation — `X-HTTP-Method-Override` /
   `_method` tunneling of HTTP verbs — accessed 2026-12-02.
+
+## Supplement (2026-12-15) — reference-representation confusion: a bypass family the enforcement table misses
+
+Source: aw-junaid/bug-bounty, IDOR methodology + IDOR cheatsheet (MIT;
+accessed 2026-12-15), mined diff-first. Diff verdict: the sources' core
+— two-account differential, parameter lexicons, the 403-vs-404 oracle,
+method/path override, Referer and case/extension spellings, GUID-leak
+hunting, mass assignment, remediation — is covered by Phases 0-3; the
+surviving delta is one coherent family the Phase 3 table does not carry
+(its rows attack the enforcement point's view of URL, method and
+identity; these attack the form of the reference itself). The sources'
+many "real case - Company (Year)" attributions are unverifiable and
+were dropped; the techniques below are written generically and verified
+against documented methodology sources. The paired Session Fixation
+sources were assessed against this page and do not fit its model
+(session lifecycle, not an authorization decision); they were not
+written — placement flagged to the vault owner.
+
+**The family: one object, many spellings.** The check and the loader
+must agree on what the reference IS. When the authorization middleware
+validates one representation and the loader resolves another, the check
+passes and the object still swaps. Run each against a confirmed denial:
+
+| Representation shift | Craft (canary placeholders) | Why it can pass |
+|---|---|---|
+| Array wrap | `{"user_id": "ATTACKER_CANARY_ID"}` -> `{"user_id": ["OWNER_CANARY_ID"]}` | Guard expects a scalar and skips or mismatches arrays; loader flattens |
+| Object wrap | `{"id": 111}` -> `{"id": {"id": 111}}` | Type-checked guard, duck-typed loader |
+| Duplicate JSON keys | `{"user_id": "ATTACKER_CANARY_ID", "user_id": "OWNER_CANARY_ID"}` | Parsers disagree on first-wins vs last-wins; check reads one, loader the other |
+| Query HPP | `?user_id=ATTACKER_CANARY_ID&user_id=OWNER_CANARY_ID` | The same disagreement, query side |
+| Array params | `?id[]=ATTACKER_CANARY_ID&id[]=OWNER_CANARY_ID` | PHP/Rails array parsing — guard takes the scalar, app indexes the array |
+| Type/spelling mutations | `"111"` vs `111` vs `111.0` vs `007011` vs `0x1B63` vs case changes vs trailing `%00` or whitespace | Guard regex-matches one form; the ORM coerces another |
+| No-filter sentinels | `owner_id=*`, `owner_id=null`, `owner_id=true`, `all`, `-1`, `0` | Ownership filter treats the sentinel as unfiltered |
+| Dual-format acceptance | UUID endpoint fed the numeric id, and vice versa | Check implemented for one format only |
+| Format switch | `/orders/123` -> `/orders/123.json`, `/orders/123.xml`; JSON body re-sent as XML | Extension or content-type routes to a format handler with its own (missing) check |
+| Version downgrade | `/v2/...` -> `/v1/...` | The old version never received the fix |
+| Location mismatch | path = ATTACKER_CANARY_ID, body = OWNER_CANARY_ID (or query vs body, header vs body) | Check reads one location, handler trusts the other — put your canary where the check looks and the owner's where the code reads |
+
+Also in the family: **batch operations** — an authorization failure on
+one operation in a batch may not fail the batch, so pair an authorized
+operation with an unauthorized one; and **GraphQL alternate fetch
+paths** — the same object reachable through a typed field and through
+the `node(id:)` relay interface (base64 global ids) may carry the check
+on only one path, with aliases and batched queries multiplying the
+surface — the graphql unit in the technology vault owns the detail.
+
+Each of these is a differential re-run, not a new finding class:
+confirm with the Phase 1 swap (owner baseline, attacker replay) once a
+representation lands, and record which representation fired — that is
+part of the control's signature.
+
+**Tooling additions (appendix).**
+
+- **Repeater Strike** (PortSwigger BApp, experimental / Early Adopter
+  channel, Burp AI): after one IDOR differential is confirmed in
+  Repeater, it generates regexes describing the finding (parameter,
+  response shape), mutates the probes, and sweeps proxy history for
+  sibling occurrences — an amplifier for "same missing check, many
+  endpoints", not a substitute for the differential.
+- **IDOR Forge** (Python CLI/GUI): automated candidate scanning with
+  payload generation, sensitive-keyword detection and proxy support —
+  triage for harvested URLs; verify each hit by hand.
+- **CLI triage pipeline**: filter harvested URLs for IDOR-shaped
+  parameters with `gf idor` (Gf-Patterns), rewrite values with
+  `qsreplace`, probe with `httpx` (`-silent`, status-match `-mc`,
+  response-regex `-mr`) to shortlist endpoints where a swapped id still
+  returns 200 — candidates, never findings, until the two-identity
+  differential runs.
+
+Verified against: LevelBlue/SpiderLabs "Finding More IDORs - Tips and
+Tricks" (array wrap, wildcards, extension and dual-format id swaps);
+Gf-Patterns idor.json; PortSwigger Repeater Strike research post and
+BApp listing; errorfiathck/IDOR-Forge; tomnomnom/qsreplace and
+projectdiscovery/httpx usage. Accessed 2026-12-15.

@@ -2,10 +2,10 @@
 class: cache-attack
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (Web Cache Poisoning overview, Exploiting cache design flaws, Exploiting cache implementation flaws, Web Cache Deception learning path — accessed 2026-12-02), PortSwigger research (Practical Web Cache Poisoning / Kettle 2018, Web Cache Entanglement / Kettle 2020, Gotta Cache 'em all / Doyhenard, Black Hat USA 2024 — accessed 2026-12-02), RFC 9111 HTTP Caching (primary cache key = method + target URI; Vary; Age; Cache-Control no-store/private/s-maxage; Authorization storage rule — accessed 2026-12-02), Omer Gil 'Web Cache Deception Attack' (Black Hat USA 2017 — accessed 2026-12-02), Cloudflare caching and Cache Deception Armor documentation (Content-Type/extension check — accessed 2026-12-02); corpus: 3 writeup files (marker-gated; internal coverage ledger); rewritten, not imported"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: public-page and tenant deception surface, SameSite delivery-vector matrix, WCDE automation — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (Web Cache Poisoning overview, Exploiting cache design flaws, Exploiting cache implementation flaws, Web Cache Deception learning path — accessed 2026-12-02), PortSwigger research (Practical Web Cache Poisoning / Kettle 2018, Web Cache Entanglement / Kettle 2020, Gotta Cache 'em all / Doyhenard, Black Hat USA 2024 — accessed 2026-12-02), RFC 9111 HTTP Caching (primary cache key = method + target URI; Vary; Age; Cache-Control no-store/private/s-maxage; Authorization storage rule — accessed 2026-12-02), Omer Gil 'Web Cache Deception Attack' (Black Hat USA 2017 — accessed 2026-12-02), Cloudflare caching and Cache Deception Armor documentation (Content-Type/extension check — accessed 2026-12-02); corpus: 3 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; supplement 1 2026-12-15: aw-junaid/bug-bounty Web Cache Deception methodology + cheatsheet, diff-first (core deception model, delimiter/normalization crafts and remediation duplicate Phases 0.3/1.3/3.1/4.3; deltas: public-page secrets, tenant blast radius, SameSite delivery matrix, WCDE; source's SameSite=None prerequisite claim corrected) — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
 ---
 
 # Cache Attack Methodology
@@ -502,3 +502,64 @@ are the control-side reference.
   substrate — accessed 2026-12-02.
 - Cloudflare documentation — caching behavior and Cache Deception
   Armor (Content-Type/extension matching) — accessed 2026-12-02.
+
+## Supplement (2026-12-15) — the deception net widens: public pages, tenants, delivery cookies
+
+Source: aw-junaid/bug-bounty, Web Cache Deception methodology +
+cheatsheet (MIT; accessed 2026-12-15), mined diff-first. Diff verdict:
+the sources' core — extension-based caching, the path-ignorance
+differential, delimiter and normalization crafts, hit/miss oracles, the
+CSRF-token payout, two-account confirmation, remediation — is covered
+by Phases 0.3, 1.3, 2.2, 3.1 and 4.3; the surviving deltas are below,
+verified against primary sources. One source claim was wrong as stated
+and is corrected here rather than carried: SameSite=None is NOT a
+prerequisite for the attack.
+
+**Deception targets include unauthenticated pages.** Phase 0.3
+inventories authenticated pages; the surface is wider. Public,
+unauthenticated pages frequently embed per-request secrets — CSRF
+tokens, OAuth state parameters, CSP nonces — and a path-confusion
+entry stored from such a page leaks them cross-user. This is the core
+finding of Mirheidari et al., "Web Cache Deception Escalates!" (USENIX
+Security 2022): large-scale scanning with their detection methodology
+repeatedly found WCD this way, with CSRF tokens the most commonly
+exposed secret, and demonstrated follow-ons including CSRF via a
+stolen token and a chat-session hijack on a travel-reservation
+platform that reused a leaked session token. Extend the Phase 0.3
+inventory with public pages that render per-visitor tokens, and with
+error/404 handlers that still emit session-scoped fragments in the
+body.
+
+**Tenant/SaaS blast radius.** The same paper's case studies include a
+customer-support SaaS whose WCD exposed its clients' users — one
+vulnerable panel multiplies across every tenant. Treat tenant-scoped
+subdomains and per-tenant paths on shared SaaS infrastructure as
+high-value deception surfaces, and report the blast radius in tenant
+terms, not per-user.
+
+**Delivery vector vs cookie policy (SameSite).** How the crafted URL
+reaches the victim is gated by the session cookie's SameSite
+attribute, and the gate is narrower than it looks:
+
+| Delivery | Cookie policy required | Why |
+|---|---|---|
+| Victim clicks the link (top-level GET navigation, `document.location` assignment) | `Lax` suffices | Lax sends cookies on cross-site top-level navigations that use safe methods |
+| Embedded subresource (`<img>`, `<script>`, `fetch`) | `None` required | Lax/Strict never send cookies on subresource loads |
+
+Cookies with no SameSite attribute are treated as Lax by default.
+Operator reading: SameSite=Lax is NOT a defense against link-delivered
+deception — the primary WCD vector works under it; only subresource
+delivery (cross-site cooking style) actually requires None. Pick the
+delivery vector to match the cookie policy observed in Phase 0.
+
+**Detection automation.** WCDE (Python, implements the USENIX '22
+detection methodology) crawls authenticated with a cookie jar over a
+configurable extension list and flags cacheable discrepancies at
+scale — use it for breadth over a harvested URL set, then confirm by
+hand with the Phase 1.3 differential. Param Miner stays the
+poisoning-side instrument; the Web Cache Deception Scanner BApp stays
+the Burp-embedded check.
+
+Verified against: Mirheidari, Golinelli, et al., "Web Cache Deception
+Escalates!" (USENIX Security 2022, paper and slides); MDN Set-Cookie
+reference (SameSite semantics); golim/wcde README. Accessed 2026-12-15.

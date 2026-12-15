@@ -2,10 +2,10 @@
 class: cors
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: WHATWG Fetch Standard (CORS protocol §3.2–3.3; Access-Control-Allow-Credentials case-sensitivity §3.3.4; credentials-mode table §3.3.5; accessed 2026-12-02), MDN Web Docs CORS guide (simple-request conditions, preflight headers, Vary: Origin, credentials/wildcard rules, SameSite note; accessed 2026-12-02), PortSwigger Web Security Academy (CORS misconfiguration classes: origin reflection, null trust, prefix/suffix matching, subdomain trust, TLS downgrade, intranet proxy; accessed 2026-12-02), WICG Private Network Access draft + Chrome developers PNA preflight documentation (Access-Control-Request/Allow-Private-Network, secure-context rule, targetAddressSpace; accessed 2026-12-02); corpus: 9 writeup files (marker-gated; internal coverage ledger)"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: Glances simple-request wildcard read, Litestar unescaped-dot instance, JSONP read channel, OAuth authorization-code theft chain, Corser — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: WHATWG Fetch Standard (CORS protocol §3.2–3.3; Access-Control-Allow-Credentials case-sensitivity §3.3.4; credentials-mode table §3.3.5; accessed 2026-12-02), MDN Web Docs CORS guide (simple-request conditions, preflight headers, Vary: Origin, credentials/wildcard rules, SameSite note; accessed 2026-12-02), PortSwigger Web Security Academy (CORS misconfiguration classes: origin reflection, null trust, prefix/suffix matching, subdomain trust, TLS downgrade, intranet proxy; accessed 2026-12-02), WICG Private Network Access draft + Chrome developers PNA preflight documentation (Access-Control-Request/Allow-Private-Network, secure-context rule, targetAddressSpace; accessed 2026-12-02); corpus: 9 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: aw-junaid/bug-bounty (methodology + CORS cheatsheet; MIT; accessed 2026-12-15), diff-first, additions-only — CVE-2026-33533 and its follow-up CVE-2026-46608 (Glances) against GitHub advisories GHSA-7p93-6934-f4q7/GHSA-87qc-fj39-wccr, CVE-2026-25478 (Litestar 2.19.0, fixed 2.20.0) against GHSA-2p2x-hpg8-cqp2, Corser against the cyinnove repo"
 ---
 
 # Cross-Origin Resource Sharing (CORS) Methodology
@@ -456,3 +456,56 @@ need their own token or same-site checks.
   `Access-Control-Allow-Private-Network`, secure-context requirement,
   `targetAddressSpace`, CORS-RFC1918 lineage) — wicg.github.io /
   developer.chrome.com, accessed 2026-12-02.
+
+## Supplement (2026-12-15) — aw-junaid reference sweep
+
+Source: aw-junaid/bug-bounty (methodology + CORS cheatsheet; MIT;
+accessed 2026-12-15); additions verified against primary advisories.
+Diff verdict: the pair maps almost entirely onto Phases 0–3 — origin
+reflection, null-trust via sandboxed iframe, the matcher-flaw table,
+subdomain XSS chaining, TLS downgrade, the withCredentials PoC shape,
+and the allowlist remediation. Deltas that survived verification:
+
+- **Simple-request reads of unauthenticated internal APIs (2.4
+  extension).** A wildcard on a service that needs no credentials is
+  still a full cross-origin read, because `text/plain` is a
+  CORS-safelisted content type: the POST fires with no preflight and
+  the body is readable — no ACAC required when the body itself is the
+  payload. Instance: Glances in XML-RPC server mode (`glances -s`)
+  answered every response with `Access-Control-Allow-Origin: *` and
+  parsed the XML-RPC body regardless of `Content-Type`, so any web
+  page could POST an XML-RPC call as `text/plain` and read the full
+  monitoring dataset — hostname, interfaces, process list with
+  command lines (CVE-2026-33533, fixed 4.5.3). Trap note: the 4.5.3
+  mitigation itself collapsed any multi-origin `cors_origins`
+  allowlist back to the wildcard until 4.5.5 (CVE-2026-46608) —
+  verify the emitted ACAO, not the operator's configuration intent.
+- **Unescaped-dot regex instance (3.1 row, named home).**
+  Framework-built allowlists compiled into a regex without escaping:
+  Litestar 2.19.0 (CVE-2026-25478, fixed 2.20.0) matched
+  `https://goodXexample` against an allowlist of
+  `https://good.example` via fullmatch on the unescaped `.` — the
+  registerable any-char domain from the 3.1 table, in framework
+  defaults rather than hand-rolled matching code.
+- **JSONP as the pre-CORS read channel (Phase 0 note).** An endpoint
+  returning JSON that also honors a callback parameter wraps the body
+  in executable script: the `<script>`-tag read path is outside CORS
+  entirely, and the script fetch carries the victim's cookies with
+  it. Probe `?callback=` (and `jsonp`/`cb` variants) on every JSON
+  endpoint that fails the header probe — a callback-shaped response
+  is its own finding, not a CORS one, but it discloses the same
+  authenticated body.
+- **OAuth authorization-code theft via the credentialed read (2.3
+  extension).** Where an authorization endpoint returns the code in
+  JSON when asked, `Accept: application/json` is a safelisted header
+  — the credentialed GET needs no preflight — so a reflected-origin
+  CORS bug becomes code interception: the attacker page reads the
+  code out of the JSON-mode authorize response, then posts the
+  exchange as urlencoded (also preflight-free; readable too where the
+  same permissive policy admits the token endpoint). This class owns
+  the read that hands over the code; the OAuth unit owns the flow
+  semantics.
+- **Corser (appendix addition).** Go CORS misconfiguration scanner
+  alongside Corsy/CORScanner, with a proxy mode that Burp feeds as an
+  upstream and per-finding PoC generation. Same low-volume scoping as
+  the other scanners.

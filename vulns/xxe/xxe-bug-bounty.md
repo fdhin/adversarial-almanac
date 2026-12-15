@@ -2,10 +2,10 @@
 class: xxe
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (XXE, Blind XXE — file retrieval, SSRF, out-of-band exfiltration via external DTD and parameter entities, error-based disclosure, XInclude, content-type switching, local-DTD repurposing; accessed 2026-12-02), OWASP XML External Entity Prevention Cheat Sheet (JAXP feature strings, .NET version gates, PHP/libxml defaults, XInclude; accessed 2026-12-02), PHP manual (libxml_disable_entity_loader deprecation, libxml_set_external_entity_loader, LIBXML_NO_XXE since libxml 2.13 / PHP 8.4; accessed 2026-12-02), Microsoft .NET documentation (CA3075 insecure DTD processing, XmlReaderSettings.DtdProcessing, XmlResolver; accessed 2026-12-02), lxml security advisory GHSA-vfmq-68hx-4jfw (resolve_entities default change across 5.0/6.1; accessed 2026-12-02); corpus: 13 writeup files (marker-gated; internal coverage ledger); rewritten, not imported"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: graded internal-entity canary, OOXML repack mechanics, oxml_xxe tool, advisory-verified product homes — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (XXE, Blind XXE — file retrieval, SSRF, out-of-band exfiltration via external DTD and parameter entities, error-based disclosure, XInclude, content-type switching, local-DTD repurposing; accessed 2026-12-02), OWASP XML External Entity Prevention Cheat Sheet (JAXP feature strings, .NET version gates, PHP/libxml defaults, XInclude; accessed 2026-12-02), PHP manual (libxml_disable_entity_loader deprecation, libxml_set_external_entity_loader, LIBXML_NO_XXE since libxml 2.13 / PHP 8.4; accessed 2026-12-02), Microsoft .NET documentation (CA3075 insecure DTD processing, XmlReaderSettings.DtdProcessing, XmlResolver; accessed 2026-12-02), lxml security advisory GHSA-vfmq-68hx-4jfw (resolve_entities default change across 5.0/6.1; accessed 2026-12-02); corpus: 13 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; supplement 1 2026-12-15: aw-junaid/bug-bounty XXE Vulnerabilities.md and XXE.md cheatsheet (MIT; accessed 2026-12-15) — product CVEs verified against primary advisories (Ivanti CVE-2024-22024 vendor KB, WSO2-2024-3581 / CVE-2024-8010, CISA KEV addition for CVE-2023-45727, Allure GHSA-h7qf-qmf3-85qg / CVE-2025-52888); additions-only"
 ---
 
 # XXE Methodology
@@ -501,3 +501,60 @@ to the client.
 - lxml security advisory GHSA-vfmq-68hx-4jfw — `resolve_entities`
   default change across lxml 5.0 and 6.1 — osv.dev, accessed
   2026-12-02.
+
+## Supplement (2026-12-15) — graded canary, OOXML mechanics, advisory-verified product homes
+
+Source: aw-junaid/bug-bounty XXE methodology and cheatsheet,
+rewritten, additions-only. Nearly all of both sources duplicates the
+phases above — content-type switching, the scheme matrix,
+parameter-entity OOB, error-based disclosure, local-DTD repurposing,
+and the per-stack remediation. Five deltas survived; every CVE below
+was verified against its primary advisory.
+
+1. **Internal-entity canary before any SYSTEM reference.** Declare a
+   local entity — `<!DOCTYPE foo [<!ENTITY marker "XXECANARY">]>` and
+   reference `&marker;` — then read the response. Expansion proves
+   the parser processes entities at all, with no external fetch and
+   no egress: a parser that expands internal entities but refuses
+   external ones has told you exactly where the boundary sits before
+   you spend an OAST request or risk a malformed-document error.
+
+2. **OOXML repackaging mechanics.** 0.2 names the formats; the recipe:
+   unzip the upload, patch the XML part (`word/document.xml` for
+   DOCX, the sheet or slide parts for XLSX/PPTX) with the DOCTYPE and
+   entity declaration, rezip, re-upload. The zip wrapper passes
+   content-type and extension checks while the embedded part carries
+   the payload.
+
+3. **oxml_xxe.** Automates item 2: generates XXE-carrying Office Open
+   XML uploads, aimed at the file-import sinks where you cannot
+   inject a request body directly.
+
+4. **API-doc surface discovery.** Fuzz for OpenAPI/Swagger documents
+   (`/api-docs`, `/swagger.json`, WSDL) and read them for import,
+   launch, and report endpoints that take XML or file bodies. The
+   documented surface routinely lists the XML endpoint the UI never
+   exposes — an XML import behind a project or launch path is
+   invisible to content-type enumeration from the front page.
+
+5. **Advisory-verified product homes (grep these first, per 0.4).**
+   Ivanti Connect Secure / Policy Secure / ZTA — CVE-2024-22024: XXE
+   in the SAML component, unauthenticated access to restricted
+   resources, CVSS 8.3, version-gated per supported release. The
+   vendor found it in internal review and reports no in-the-wild
+   exploitation of this ID — keep the broader Ivanti campaign's
+   exploitation narrative off this CVE when writing impact. WSO2 API
+   Manager — CVE-2024-8010: XXE via the publisher component, file
+   read plus limited HTTP GET reach, gated per branch from 3.2.0.397
+   through 4.3.0.39; the vendor scores it LOW, a reminder that XXE
+   severity rides on what the readable files contain, not the class.
+   North Grid Proself — CVE-2023-45727: unauthenticated XXE file
+   read of account data, added to CISA's Known Exploited
+   Vulnerabilities catalog in December 2024 — unauthenticated
+   file-read XXE stays exploitable years after disclosure. Allure 2 —
+   CVE-2025-52888 (GHSA-h7qf-qmf3-85qg, fixed 2.34.1): the
+   xunit/junit/trx-xml plugins build `DocumentBuilderFactory` without
+   disabling DTDs or external entities, so attacker-supplied
+   test-result XML reads files and drives SSRF at report-generation
+   time — the developer-tool/CI chain: the XML arrives from a
+   committer, the read lands on the build host's secrets.

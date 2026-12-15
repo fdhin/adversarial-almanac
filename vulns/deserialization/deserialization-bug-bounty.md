@@ -2,10 +2,10 @@
 class: deserialization
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (Insecure deserialization, Exploiting insecure deserialization; accessed 2026-12-02), OWASP Deserialization Cheat Sheet (accessed 2026-12-02), Oracle Java Object Serialization Specification §6 (stream magic/version) + Java Serialization Filtering / JEP 290 + JEP 415 (accessed 2026-12-02), PHP manual (magic methods, unserialize, Phar / phar-stream metadata RFC; accessed 2026-12-02), Python pickle documentation (pickle/__reduce__ security notes; accessed 2026-12-02), Microsoft .NET BinaryFormatter removal + migration guide (accessed 2026-12-02), Ruby security documentation + Marshal format spec (Psych 4 default, Marshal 4.8 header; accessed 2026-12-02), node-serialize CVE-2017-5941 (NVD; one-line historical marker; accessed 2026-12-02); corpus: 47 writeup files (marker-gated; internal coverage ledger); rewritten, not imported"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: XMLDecoder/XStream white-box sinks with the 1.4.18 whitelist gate, phpggc catalog sweep with verified flags, four advisory-verified product CVEs, marshalsec/SuperSerial tool names — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (Insecure deserialization, Exploiting insecure deserialization; accessed 2026-12-02), OWASP Deserialization Cheat Sheet (accessed 2026-12-02), Oracle Java Object Serialization Specification §6 (stream magic/version) + Java Serialization Filtering / JEP 290 + JEP 415 (accessed 2026-12-02), PHP manual (magic methods, unserialize, Phar / phar-stream metadata RFC; accessed 2026-12-02), Python pickle documentation (pickle/__reduce__ security notes; accessed 2026-12-02), Microsoft .NET BinaryFormatter removal + migration guide (accessed 2026-12-02), Ruby security documentation + Marshal format spec (Psych 4 default, Marshal 4.8 header; accessed 2026-12-02), node-serialize CVE-2017-5941 (NVD; one-line historical marker; accessed 2026-12-02); corpus: 47 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; supplement 1 2026-12-15: rewritten from aw-junaid/bug-bounty (Deserialization methodology + cheat sheet; MIT; accessed 2026-12-15) — additions-only, deltas verified against NVD/GHSA/vendor advisories and the phpggc README"
 ---
 
 # Deserialization Methodology
@@ -432,3 +432,83 @@ Cheat Sheet is the control-side reference.
   default — accessed 2026-12-02.
 - node-serialize CVE-2017-5941 (NVD) — `_$$ND_FUNC$$_` IIFE marker, one
   line of historical context — accessed 2026-12-02.
+
+## Supplement (2026-12-15) — additions from a third-party deserialization methodology
+
+Source: aw-junaid/bug-bounty (Deserialization methodology plus cheat
+sheet; MIT; accessed 2026-12-15), rewritten to vault conventions. Diff
+verdict: format markers and the recognition matrix, OAST/URLDNS-style
+confirmation, error differentials, phar implicit triggers, the
+filter/signature phase, ysoserial/ysoserial.net/phpggc/GadgetProbe, and
+both remediation designs are already covered in Phases 0–4; only the
+deltas below survive. The sources' Commons Collections history and
+SharePoint campaign chains belong with the technology vault's units;
+their `ysoserial-fd` fork and the `--jvarcs` flag could not be verified
+against the tool's repository and were refused, as was the phpggc `-a`
+flag. phpggc flags verified against the phpggc README; CVE facts
+against NVD/GHSA/vendor advisories (2026-12-15).
+
+### XML unmarshaller sinks — white-box additions to 0.3
+
+The Java row of the 0.2 matrix centers on `ObjectInputStream`; two
+further decode APIs let the stream name the type:
+
+- **`java.beans.XMLDecoder`** — the XML itself names the classes and
+  methods to construct and invoke; any decode of request-shaped XML
+  through it is a live sink with no gadget hunting required.
+- **XStream `fromXML`** — instantiates types named by the XML. Through
+  1.4.17 the shipped default was a denylist of known-bad classes
+  (repeatedly bypassed — the 2021 CVE-2021-391xx family); since 1.4.18
+  the default is a whitelist of framework types that must be explicitly
+  relaxed. A deployment at or below 1.4.17, or one registering an
+  any-type permission, restores the object-injection ceiling —
+  version-gate the claim before making it.
+
+### Black-box PHP — sweep the public chain catalog
+
+With a confirmed PHP native sink and no source, sweep instead of
+hand-picking. The phpggc catalog (`phpggc -l`) lists every public chain
+with framework, version gate, effect (RCE / file write / file read /
+include), and triggering lifecycle method; `-i` prints one chain's
+argument shape. Generate each RCE chain with its expected arguments
+(command string, PHP code, or function-plus-argument), encode for the
+endpoint's transport (`-b` base64, `-u` URL-encoding; encoders chain
+and their order matters), and add `--fast-destruct` (`-f`) for
+`__destruct`-vector chains — it forces destruction immediately after
+`unserialize()` rather than at end-of-script, which decides whether an
+exception path kills the chain. A canary hit during the sweep
+establishes the boundary and a viable gadget in the same pass.
+
+### Class instances in product history (advisory-verified 2026-12-15)
+
+- **Microsoft Exchange, CVE-2020-0688** — every installation generated
+  the same static `validationKey`/`decryptionKey` in web.config, so the
+  HMAC row of Phase 3 fell to a framework-shared key: an authenticated
+  mailbox user could forge signed ViewState and reach deserialization
+  code execution as SYSTEM.
+- **Gladinet CentreStack, CVE-2025-30406** (through 16.1.10296.56315,
+  fixed 16.4.10315.56368) — hardcoded machineKey values in the IIS
+  web.config; the same forged-ViewState chain, exploited in the wild
+  (CISA KEV). Pairs with the traversal CVE-2025-11371 documented in
+  the lfi-path-traversal playbook's supplement.
+- **Magento CE/EE before 2.0.6, CVE-2016-4010** — guest-cart payment
+  data reached `unserialize()` without class restriction:
+  unauthenticated object injection executing arbitrary PHP from
+  crafted serialized cart data. A request-body source of the plainest
+  kind.
+- **Craft Commerce, CVE-2026-32271** (4.0.0 through 4.10.2 and 5.x
+  lines per the advisory) — a TotalRevenue-widget SQL injection whose
+  injected payload reaches an unserialize consumer: the
+  deserialization boundary delivered through another injection class —
+  the second-order shape of 0.4 by way of SQL rather than a queue.
+
+### Appendix additions
+
+- **marshalsec** — gadget generation aimed at Java unmarshallers beyond
+  native serialization (XStream and other XML/JSON binding stacks): the
+  companion to ysoserial when the sink is an unmarshaller rather than
+  `ObjectInputStream`.
+- **SuperSerial** — a passive Burp extension flagging
+  `AC ED 00 05`-shaped bodies in captured traffic: a cheap way to
+  surface candidate endpoints from proxy history before any active
+  probe.

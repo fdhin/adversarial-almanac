@@ -2,10 +2,10 @@
 class: request-smuggling
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (Request smuggling — finding, advanced request smuggling, HTTP/2-exclusive vectors, response queue poisoning, request tunnelling, browser-powered desync, client-side desync, CL.0; accessed 2026-12-02), PortSwigger Research (HTTP Desync Attacks 2019, HTTP/2: The Sequel is Always Worse 2021, Browser-Powered Desync Attacks 2022, HTTP/1.1 Must Die: The Desync Endgame 2025; accessed 2026-12-02), RFC 9112 §6/§7 (HTTP/1.1 body length, chunked transfer coding), RFC 9113 §8.1/§8.2 (HTTP/2 malformed requests, field validity), OWASP WSTG 4.7.16 (Testing for HTTP Request Smuggling; accessed 2026-12-02); corpus: 7 writeup files (marker-gated; internal coverage ledger); rewritten, not imported"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: chunk-extension desync class (Kestrel/Netty/Jetty), cache-hit body-drain CL.0 gadget (Pingora), h2c upgrade smuggling — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (Request smuggling — finding, advanced request smuggling, HTTP/2-exclusive vectors, response queue poisoning, request tunnelling, browser-powered desync, client-side desync, CL.0; accessed 2026-12-02), PortSwigger Research (HTTP Desync Attacks 2019, HTTP/2: The Sequel is Always Worse 2021, Browser-Powered Desync Attacks 2022, HTTP/1.1 Must Die: The Desync Endgame 2025; accessed 2026-12-02), RFC 9112 §6/§7 (HTTP/1.1 body length, chunked transfer coding), RFC 9113 §8.1/§8.2 (HTTP/2 malformed requests, field validity), OWASP WSTG 4.7.16 (Testing for HTTP Request Smuggling; accessed 2026-12-02); corpus: 7 writeup files (marker-gated; internal coverage ledger); rewritten, not imported; supplement 1 2026-12-15: aw-junaid/bug-bounty (methodology + smuggling cheatsheet; MIT; accessed 2026-12-15), diff-first, additions-only — CVE-2025-55315 (Kestrel) against the MSRC October 2025 advisory, CVE-2026-2332 (Jetty) against GHSA-355h-qmc2-wpwf, CVE-2025-58056 (Netty) against NVD, CVE-2025-4366 (Pingora) against GHSA-93c7-7xqw-w357 and the Cloudflare postmortem, h2c mechanics against Bishop Fox research; the source's Pingora fix gate (0.8.0) corrected to 0.5.0 per the advisory"
 ---
 
 # HTTP Request Smuggling Methodology
@@ -530,3 +530,65 @@ chain passes a re-scan with the detection tooling below.
   2026-12-02).
 - OWASP Web Security Testing Guide 4.7.16 — Testing for HTTP Request
   Smuggling (accessed 2026-12-02).
+
+## Supplement (2026-12-15) — aw-junaid reference sweep
+
+Source: aw-junaid/bug-bounty (methodology + smuggling cheatsheet;
+MIT; accessed 2026-12-15); additions verified against primary
+advisories. Diff verdict: the pair's core — CL.TE/TE.CL timing and
+GPOST-style differentials, the TE.TE obfuscation set, CL.0 body-less
+desync, H2 downgrade vectors, response-queue poisoning, cache
+poisoning, and the Burp workflow — is Phase 1–3 territory this file
+already owns. What survived verification is one new desync surface,
+one new early-answer gadget, and one new seam:
+
+- **Chunk-extension desyncs (new 3.4 surface).** Chunk extensions
+  are part of the length mechanism: RFC 9112 grammar makes chunk-ext
+  a token or quoted-string, and parsers diverge on control
+  characters inside them — the `\n`-only terminator candidate in 3.4
+  gains its highest-yield home. Extend the discrepancy battery with
+  chunk-ext permutations: a lone `\n` after the chunk size
+  (`2;\nxx…`), and a quoted-string extension containing `\r\n`.
+  Verified instances, each a different divergence:
+  - **ASP.NET Core Kestrel** — CVE-2025-55315: the chunk-extension
+    parser searched only for `\r`, so a lone `\n` stayed inside the
+    extension while front-end proxies treated it as the chunk-size
+    line terminator — the EXT/TERM disagreement; fixed in the
+    October 2025 .NET security updates.
+  - **Netty** — CVE-2025-58056 (4.1.124.Final and
+    4.2.0.Alpha3–4.2.4.Final; fixed 4.1.125.Final / 4.2.5.Final):
+    the mirror image — Netty accepted a lone LF as the chunk-size
+    line terminator, desyncing only behind a proxy that treats the
+    same LF as extension content.
+  - **Jetty** — CVE-2026-2332 (9.4.0–12.1.6 across the release
+    lines; fixed 12.1.7 / 12.0.33 / 11.0.29 / 10.0.28 / 9.4.60):
+    chunk-header parsing terminated at `\r\n` inside a quoted-string
+    extension value instead of rejecting it, so an unclosed quote
+    swallows arbitrary framing bytes.
+- **Cache-hit body-drain skips (new CL.0-family gadget, 3.3).** Any
+  component that answers without consuming the request body is an
+  early-answer gadget — cache layers included, which the
+  body-less-endpoint list in 0.2 does not surface. Pingora with
+  caching enabled (CVE-2025-4366, fixed 0.5.0): on a cache hit the
+  response went downstream while the unread body stayed in the
+  HTTP/1.1 connection, so a spec-compliant GET-with-body poisoned
+  the next request's headers and URL on the reused connection. The
+  audit question generalizes to every cache and early-answer
+  component: does this path drain the body before the connection is
+  reused?
+- **h2c upgrade smuggling (new seam for 0.1 and Phase 3).** A third
+  desync boundary beyond header-length ambiguity: an edge that
+  forwards the client's `Upgrade: h2c` / `Connection: Upgrade`
+  headers to an h2c-capable origin instead of terminating HTTP/2
+  itself becomes, after the origin's `101 Switching Protocols`, an
+  unmanaged TCP tunnel — subsequent HTTP/2 frames multiplex straight
+  to the origin, past every proxy rule (the inverse of Design A:
+  protocol termination abandoned mid-chain). Fingerprint the seam
+  with an Upgrade-bearing request that draws a 101 through the edge;
+  h2csmuggler (Bishop Fox) drives the post-upgrade requests at
+  internal paths and brute-forces origins the edge would deny.
+
+All three anchor into the 4.3 designs: chunk-ext anomalies are
+parse exceptions (close, do not reuse), body-drain skips violate
+the never-assume-empty-body rule, and h2c survival means the edge is
+forwarding hop-by-hop headers it must strip.

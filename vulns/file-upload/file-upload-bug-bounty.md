@@ -2,10 +2,10 @@
 class: file-upload
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (File upload vulnerabilities, web shell / Content-Type / extension-blacklist / obfuscation / path-traversal / race-condition / PUT sections; accessed 2026-12-02), OWASP File Upload Cheat Sheet (allowlisting, filename/signature validation, storage priorities, archive/AV guidance; accessed 2026-12-02), OWASP WSTG v4.2 §4.10.09 Test Upload of Malicious Files (accessed 2026-12-02), CWE-434 (accessed 2026-12-02), Apache mod_mime multiple-extension semantics (accessed 2026-12-02), PHP manual .user.ini / auto_prepend_file INI_PERDIR and null-byte history (accessed 2026-12-02), MDN X-Content-Type-Options nosniff (accessed 2026-12-02), Red Hat/ImageTragick CVE-2016-3714 delegate class (accessed 2026-12-02), Zip Slip research / Android zip-path-traversal guidance (accessed 2026-12-02); corpus: 68 writeup files (marker-gated; internal coverage ledger)"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: CSV formula-injection consumer, FFmpeg playlist parser surface, filename-as-injection-string, proof-script evasion, four advisory-verified product CVEs, tool names — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (File upload vulnerabilities, web shell / Content-Type / extension-blacklist / obfuscation / path-traversal / race-condition / PUT sections; accessed 2026-12-02), OWASP File Upload Cheat Sheet (allowlisting, filename/signature validation, storage priorities, archive/AV guidance; accessed 2026-12-02), OWASP WSTG v4.2 §4.10.09 Test Upload of Malicious Files (accessed 2026-12-02), CWE-434 (accessed 2026-12-02), Apache mod_mime multiple-extension semantics (accessed 2026-12-02), PHP manual .user.ini / auto_prepend_file INI_PERDIR and null-byte history (accessed 2026-12-02), MDN X-Content-Type-Options nosniff (accessed 2026-12-02), Red Hat/ImageTragick CVE-2016-3714 delegate class (accessed 2026-12-02), Zip Slip research / Android zip-path-traversal guidance (accessed 2026-12-02); corpus: 68 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: rewritten from aw-junaid/bug-bounty (File Upload + Webshell methodologies, File Upload + Webshells cheat sheets; MIT; accessed 2026-12-15) — additions-only, deltas verified against NVD and vendor advisories"
 ---
 
 # File Upload Methodology
@@ -516,3 +516,105 @@ not actually required.
 - Zip Slip research and Android zip-path-traversal guidance
   (entry-name traversal on extraction; validate resolved paths) —
   accessed 2026-12-02.
+
+## Supplement (2026-12-15) — additions from third-party upload and webshell sources
+
+Source: aw-junaid/bug-bounty (File Upload Vulnerabilities and Webshell
+methodologies plus the File Upload and Webshells cheat sheets; MIT;
+accessed 2026-12-15), rewritten to vault conventions. Diff verdict: the
+bulk of both sources maps to existing coverage — client-side-only
+checks, `Content-Type` spoofing, extension blocklist/allowlist bypass
+families, magic-byte prefixes and polyglots, null-byte and traversal
+filenames, `.htaccess`/`.user.ini`/`web.config` config consumers, Zip
+Slip, SVG XSS/XXE dispatch, the ImageTragick delegate class, the
+interpretation ladder, and both remediation designs; only the deltas
+below survive. Per-runtime webshell mechanics (ASP.NET/JSP/CGI shells
+and persistence frameworks) stay in the technology vault's units per
+the standing boundary; the sources' product and lab chains (phpMyAdmin
+setup, WebDAV against lab hosts, the SharePoint ToolShell campaign)
+and their exploitation statistics were excluded. CVE facts verified
+against NVD/vendor advisories 2026-12-15.
+
+### A workstation consumer — CSV formula injection
+
+Where an uploaded (or later re-exported) CSV is opened by staff in a
+spreadsheet application, cell values beginning with `=`, `+`, `-`, or
+`@` are evaluated as formulas: the interpreting consumer is the
+reviewer's workstation, a consumer family beyond the browser and parser
+rows of Phase 2. Payload family: DDE command execution
+(`=cmd|'/C calc'!A0`-shapes), and clickable out-of-band exfiltration
+(`=HYPERLINK` with an ATTACKER_IP collector concatenated with
+referenced cells). Report it as client-side code execution against
+whoever opens the file — the upload surface only delivers. Control
+side: neutralize leading formula characters at import/export and
+disable automatic external-content evaluation.
+
+### Media-transcode consumers (FFmpeg-class)
+
+Where uploads are transcoded, probed, or thumbnailed by FFmpeg-class
+tooling, playlist-bearing media is a parser surface: an HLS/m3u8-style
+playlist — delivered as a media file or crafted inside an AVI/MKV —
+whose segment URIs point at `http://169.254.169.254/...` or internal
+hosts turns process-my-video into SSRF and local file read. Same
+second-order shape as 2.4: deliver the crafted file, then evidence the
+fetch out-of-band.
+
+### The filename as a non-path injection string
+
+2.5 treats the filename as a path primitive; the same stored string is
+also an injection payload for whatever context consumes it next:
+
+- **Stored filename into SQL** — where the original filename is
+  persisted and later interpolated into queries, probe names such as
+  `'sleep(10)-- -.jpg` are time-based SQL injection carriers; dispatch
+  to the injection class — the upload is only the delivery.
+- **Filename into a shell pipeline** — where processing shells out
+  (image/video conversion, archive extraction) with the filename
+  interpolated, `; sleep 10;`-shaped names probe command injection.
+  Confirm the interpolation actually occurs (distinct error, timing
+  delta) before claiming the class.
+
+### Proof-script evasion (signature-scanning WAF/AV on the bytes)
+
+Where a WAF or antivirus blocks the uploaded content rather than the
+request, the minimal token-echo proof survives as an indirect
+dispatcher — a one-liner resolving the function at request time from a
+parameter (a PHP `$_GET['f']($_GET['a'])` form, proven with
+`?f=system&a=id`-style values against a test identity) or building the
+name through XOR/variable-variable construction, so no dangerous
+identifier appears in the stored bytes. The Phase 0 scope discipline
+still binds: a proof artifact, removed after evidence, never a
+functional backdoor.
+
+### Class instances in product history (advisory-verified 2026-12-15)
+
+- **Postiz before 2.21.6, CVE-2026-40487** — upload validation trusted
+  the declared MIME type: an SVG uploaded with a spoofed part
+  `Content-Type` kept its extension and was served as `image/svg+xml`
+  from the application origin, executing script in victims' sessions
+  (stored XSS). The Phase 3 `Content-Type` row and the 2.3 serving
+  conditions compressed into one chain.
+- **Ninja Forms File Uploads through 3.3.26, CVE-2026-0740** (fully
+  fixed in 3.3.27) — the WordPress plugin validated the *source*
+  filename of the upload but not the *destination* filename written by
+  the move operation, so extension checks and traversal in the stored
+  name both survived: an unauthenticated arbitrary upload, RCE-capable.
+  Gate the name actually written, not the name received.
+- **Melis Platform melis-cms-slider before 5.3.1, CVE-2025-10353** —
+  unauthenticated upload through the `mcsdetail_img` form field; the
+  advisory weakness class is CWE-43, trailing-dot path equivalence
+  (`filename....`-shapes) — the suffix-defeat family of Phase 3 at
+  product scale, ending in RCE.
+- **BoidCMS before 2.1.3, CVE-2026-39387** — an authenticated upload
+  of PHP disguised as image data, then an include-path parameter (`tpl`
+  passed directly into `require_once`) that traverses to the stored
+  file: the write/trigger pair of 0.4 delivered by one product's
+  template feature.
+
+### Appendix addition
+
+- **fuxploider / upload_bypass** — concrete representatives of the
+  appendix's upload-scanner family: permute extension, `Content-Type`,
+  and signature against a target surface and report which combination
+  survived. Their output is a candidate list for the interpretation
+  ladder, not a finding.

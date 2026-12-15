@@ -2,10 +2,10 @@
 class: lfi-path-traversal
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.0
-last-refresh: "2026-12-02"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02"
-provenance: "upstream facts: PortSwigger Web Security Academy (File path traversal — payload forms, obstacle bypasses, prevention; accessed 2026-12-02), OWASP Web Security Testing Guide (Testing for File Inclusion / Local File Inclusion — wrapper forms, truncation, RFI gating; accessed 2026-12-02), Synacktiv (PHP filters chain, php_filter_chain_generator; accessed 2026-12-02), PHP manual (filesystem null-byte notes — 5.3.4 fix; stream wrappers; allow_url_include/expect defaults; accessed 2026-12-02), nginx-devel alias-traversal thread + Acunetix off-by-slash (accessed 2026-12-02), Spring Security advisories (static-resource traversal CVE family; accessed 2026-12-02); corpus: 97 writeup files (marker-gated; internal coverage ledger)"
+version: 1.1
+last-refresh: "2026-12-15"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: SMB/UNC RFI on Windows, php://input, zip:// wrapper, race-window branches, container-token and access-log read targets, HTML-to-PDF sink, curl --path-as-is, three advisory-verified product CVEs — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (File path traversal — payload forms, obstacle bypasses, prevention; accessed 2026-12-02), OWASP Web Security Testing Guide (Testing for File Inclusion / Local File Inclusion — wrapper forms, truncation, RFI gating; accessed 2026-12-02), Synacktiv (PHP filters chain, php_filter_chain_generator; accessed 2026-12-02), PHP manual (filesystem null-byte notes — 5.3.4 fix; stream wrappers; allow_url_include/expect defaults; accessed 2026-12-02), nginx-devel alias-traversal thread + Acunetix off-by-slash (accessed 2026-12-02), Spring Security advisories (static-resource traversal CVE family; accessed 2026-12-02); corpus: 97 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: rewritten from aw-junaid/bug-bounty (LFI and RFI methodology + Local and Remote File Inclusion cheat sheet; MIT; accessed 2026-12-15) — additions-only, deltas verified against NVD and vendor advisories"
 ---
 
 # LFI / Path Traversal Methodology
@@ -450,3 +450,112 @@ it, before writing a single byte.
 - Spring Security advisories — static-resource path-traversal CVE family
   (functional-web-framework and versioned-resource variants; after-decode
   normalization) — accessed 2026-12-02.
+
+## Supplement (2026-12-15) — additions from a third-party LFI/RFI methodology
+
+Source: aw-junaid/bug-bounty (LFI and RFI methodology plus the Local and
+Remote File Inclusion cheat sheet; MIT; accessed 2026-12-15), rewritten to
+vault conventions. Diff verdict: the sources' core material — parameter
+lexicon, encoded traversal families, null-byte/truncation suffix defeats,
+`php://filter` source reads and filter-chain RCE, log/session/environ
+poisoning, `data://`/`expect://` gating, phar deserialization, the nginx
+off-by-slash, and the remediation designs — is already covered by Phases
+0–4 above; only the deltas below survive. The sources' ownCloud GraphAPI
+example is an exposed `phpinfo` endpoint (an information-disclosure bug,
+not caller-controlled path selection) and was excluded; its campaign
+statistics and lab anecdotes were dropped by the body-hygiene rule. CVE
+facts verified against NVD/vendor advisories 2026-12-15.
+
+### RFI over SMB — Windows PHP with `allow_url_include` off
+
+A UNC path (`\\ATTACKER_IP\share\shell.php`) is resolved by the Windows
+filesystem layer, not by PHP's URL-wrapper machinery, so
+`include`/`require` fetch and execute it even where remote URL inclusion
+is disabled. Serve an anonymously readable share (a Samba guest share or
+impacket's smbserver) carrying the payload and point the include
+parameter at the UNC path. Prerequisites to verify first: a Windows
+target, SMB egress from the web process, and no filter blocking
+backslash/UNC forms (the Phase 3 Windows row). Where an absolute-path
+bypass already lands, UNC is in play.
+
+### `php://input` — POST body as the included file
+
+Add to the wrapper-direct family in 2.2: where `allow_url_include` is
+actually on, `page=php://input` makes the raw POST body the included
+source — PHP sent as the request body executes directly, no upload
+needed. Same non-default gating as `data://`; check the config before
+investing.
+
+### `zip://` — execute an entry inside a stored archive
+
+Where an upload has stored a zip-format polyglot under an image
+extension in a reachable path, the zip wrapper includes an entry inside
+it without extraction: `page=zip://uploads/payload.jpg%23payload.php`
+(`%23` is the `#` separating archive from entry name). Unlike the
+remote wrappers, `zip://` — like `phar://` — is a local stream wrapper
+and is not gated by `allow_url_include`, so it extends the
+upload-and-include branch wherever the zip extension is compiled in.
+
+### Read-target additions (extend 2.1)
+
+- **Container service-account tokens** —
+  `/var/run/secrets/kubernetes.io/serviceaccount/token` (and the sibling
+  `namespace` file) mounted into pods: readable through the sink it is a
+  cluster-scoped credential. Prove the read and stop — do not replay it
+  without explicit authorization.
+- **Access logs as credential stores** — where the application (or an
+  adjacent feature on the same host) passes authentication tokens in GET
+  parameters, the web access log becomes loot: harvest the
+  token-shaped values and replay one against a test account to turn a
+  plain file read into a session-level impact claim.
+
+### Race-window branches (extend 2.2)
+
+- **phpinfo temp-file race** — where a `phpinfo()` page is reachable and
+  file uploads are enabled, a multipart POST against it echoes the
+  in-flight upload's temporary path (`/tmp/phpXXXXXX`). Loop: fire the
+  upload, parse the temp name out of the response, include it before the
+  request cleanup unlinks it. Automate the loop; it is a timing race by
+  construction.
+- **nginx client-body buffering** — where nginx fronts the PHP process
+  and buffers large request bodies, the in-flight body file under
+  nginx's client-body temp directory (distro-dependent;
+  `/var/lib/nginx/body/` on Debian-family packages) can be included
+  during a deliberately slow POST — the request body itself is the
+  payload. Confirm the buffering config before spending requests.
+
+### HTML-to-PDF renderers as read sinks
+
+Export and report features that render submitted markup through
+HTML-to-PDF engines resolve local file references inside that markup:
+an inline SVG image whose source points at a local path is the
+traversal carrier, and encoded path forms defeat naive `../` filters
+applied before decoding. Add the renderer to the Phase 0.3 feature
+inventory — the file selection hides in the markup, not a path
+parameter.
+
+### Class instances in product history (advisory-verified 2026-12-15)
+
+- **ThinkPHP before 6.0.14, CVE-2022-47945** — LFI via the `lang`
+  parameter, exploitable only where the language-pack feature is enabled
+  (`lang_switch_on=true`): the `lang`/`locale` lexicon entries of 0.1
+  are live homes for this class, gated on a non-default configuration.
+- **Aerohive HiveOS / IQ Engine NetConfig through 10.0r8a,
+  CVE-2020-16152** — unauthenticated HTTP requests plant PHP into a log
+  file, then traverse to it; execution lands as root. The log-poisoning
+  branch of 2.2 at product scale.
+- **Gladinet CentreStack / Triofox, CVE-2025-11371** (through
+  16.7.10368.56560, fixed 16.10.10408.56683; CISA KEV) — an
+  unauthenticated Windows-backslash traversal on the storage download
+  endpoint reads `Web.config`; the extracted machineKey then forges
+  ViewState into deserialization RCE (CVE-2025-30406, the
+  deserialization playbook's supplement carries it). The
+  read-to-RCE ladder of 2.1/2.2 compressed into one product chain.
+
+### Appendix addition
+
+- **curl `--path-as-is`** — the HTTP client normalizes `/../` and `/./`
+  dot segments out of the URL path before sending (RFC 3986 dot-segment
+  removal); scripted traversal probes must set the flag or the payload
+  never reaches the server. Audit any scripted client for the same
+  normalizing behavior before blaming the target for a dead probe.
