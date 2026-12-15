@@ -3,9 +3,11 @@ technology: "GitLab"
 kind: bug-bounty-methodology
 audience: ai-agent
 family: web-platforms
-version: "1.0"
+version: "1.1"
 status: thin
-provenance: "field-grounded (real deployments: SSRF+CRLF→Redis RCE on 11.4.7 + gitlab.rb creds; CVE-2024-45409 SAML bypass on 17.3.2 + runner env dump; CVE-2020-10977 file read → secret_key_base → marshalled cookie RCE → rails-console admin; cred autofill + git-hook deploy; fingerprint-only side target; webhook→container RCE) + upstream-verified (GitLab advisory 16.7.2 release notes & qualys/kroll summaries for CVE-2023-7028 ranges/payload; advisories.gitlab.com + GitLab 17.3.3 release for CVE-2024-45409; NVD CVE-2020-10977; NVD/exploit-db for CVE-2018-19571/-19585; docs.gitlab.com GraphQL page). Thin unit (6 engagements) — version gates and mechanics are upstream-verified, chains are field-shown. Companion overview: [[gitlab|GitLab]]."
+source: "supplement 1 2026-12-15: unauthenticated CVE families (CVE-2021-22205 image-parser RCE, CVE-2021-22214 CI-lint SSRF, CVE-2021-4191 GraphQL enumeration, CVE-2023-2825 16.0.0-only traversal, CVE-2024-8641/CVE-2024-12570 CI_JOB_TOKEN session theft) plus rails-console loot — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+last-refresh: "2026-12-15"
+provenance: "field-grounded (real deployments: SSRF+CRLF→Redis RCE on 11.4.7 + gitlab.rb creds; CVE-2024-45409 SAML bypass on 17.3.2 + runner env dump; CVE-2020-10977 file read → secret_key_base → marshalled cookie RCE → rails-console admin; cred autofill + git-hook deploy; fingerprint-only side target; webhook→container RCE) + upstream-verified (GitLab advisory 16.7.2 release notes & qualys/kroll summaries for CVE-2023-7028 ranges/payload; advisories.gitlab.com + GitLab 17.3.3 release for CVE-2024-45409; NVD CVE-2020-10977; NVD/exploit-db for CVE-2018-19571/-19585; docs.gitlab.com GraphQL page). Thin unit (6 engagements) — version gates and mechanics are upstream-verified, chains are field-shown. Companion overview: [[gitlab|GitLab]]. Supplement 1 2026-12-15: aw-junaid/bug-bounty deltas (MIT; accessed 2026-12-15) — five CVE families verified against GHSA/cve.org records, config gating carried from the advisories, source severity/range corrections applied; additions-only."
 ---
 
 # GitLab bug bounty methodology
@@ -186,3 +188,76 @@ beyond the target itself. Tools live in the tools vault.
 - docs.gitlab.com: GraphQL API (auth model, unauthenticated queries).
 - Evidence ledger: engagement chains behind this page (ledger in
   internal coverage ledger).
+
+## Supplement 1 — 2026-12-15 (aw-junaid/bug-bounty deltas, additions-only)
+
+Source: aw-junaid/bug-bounty GitLab methodology + cheatsheet, rewritten (MIT;
+accessed 2026-12-15; every CVE re-verified against GHSA / cve.org CNA
+records). Diff verdict: the source's core — the CVE-2023-7028 reset-poisoning
+probe, GraphQL endpoint basics, the rails-console admin flip, runner
+env-dumps, and gitlab.rb config-at-rest — maps to Phases 0–7 and is skipped
+as covered. Surviving deltas: five unauthenticated or low-gate CVE families
+absent from the triage table, plus the rails-console loot list the page
+never carried. The source's severity and range claims needed correction in
+three places; the gates below are the advisories'.
+
+### Unauthenticated families missing from the triage table
+
+- **CVE-2021-22205 — image-parser RCE, no account.** Every version from 11.9
+  up; fixed 13.10.3 / 13.9.6 / 13.8.8. CVSS 10.0, in CISA KEV. A crafted
+  DjVu-as-JPEG upload — any multipart POST that reaches GitLab's image
+  processing, and the public chains target a random URL path, so
+  signup-closed instances are equally exposed — executes commands in the
+  ExifTool-based image pipeline as the `git` service user. On an 11.9–13.10
+  banner this outranks every row of the existing triage table; the
+  post-shell position (git user, not root) feeds the Phase 4 secrets-file
+  and Phase 6 chains rather than the rails console directly.
+- **CVE-2021-22214 — SSRF through the CI lint API.** Unauthenticated POST to
+  `/api/v4/ci/lint` with an `include: remote:` block makes GitLab fetch a
+  remote URL while "validating" the YAML (the remote needs a `.yml`-style
+  suffix to be honored). Affected from 10.5; fix lines 13.10.5 / 13.11.5 /
+  13.12.2; sibling CVEs CVE-2021-22175 and CVE-2021-39935 track the same
+  class across separate patches. Carry the config gate: exploitable only
+  where the instance allows requests to the internal network (default off,
+  commonly enabled where webhooks or CI must reach internal hosts). Cloud
+  metadata (169.254.169.254) and internal-service probing follow the generic
+  SSRF playbook; verify blind via an attacker-controlled fetch target.
+- **CVE-2021-4191 — GraphQL user enumeration on locked-down instances.**
+  Unauthenticated `POST /api/graphql` with `{ users { nodes { username
+  email } } }` leaks account names and emails on private instances with
+  restricted sign-ups; affected bands 13.0–14.6.5, 14.7–14.7.4, 14.8–14.8.2.
+  This is the Phase 2 target-selector: real usernames turn the reset attack
+  and credential-reuse reporting from guessing into aiming.
+- **CVE-2023-2825 — unauthenticated path traversal, exactly 16.0.0.** An
+  `/uploads/-/system/...`-style traversal reads arbitrary files, gated on an
+  attachment existing in a public project nested in at least five groups
+  (fixed 16.0.1). One exact version: the Phase 0 fingerprint decides it in a
+  single request.
+- **CVE-2024-8641 + CVE-2024-12570 — CI_JOB_TOKEN to web session.** A
+  recurring class (advisories 2024-09 and 2024-12; CVSS 6.7, not the 8.8 the
+  source claims): an attacker holding a victim's leaked CI_JOB_TOKEN may be
+  able to mint a full GitLab web-session token for that victim. Ranges:
+  13.7–17.1.6 (fixed 17.1.7), 17.2–17.2.4 (fixed 17.2.5), 17.3–17.3.1
+  (fixed 17.3.2); 12570 repeats the class through 17.4–17.6 (fixed 17.4.6 /
+  17.5.4 / 17.6.2). Engagement consequence: Phase 7's env-dump loot gains a
+  second life on affected banners — a job token is no longer bounded to the
+  CI scope.
+
+### Rails-console loot beyond the admin flip
+
+Phase 4 stops at `user.admin = true`. The console is also the credential
+dump: enumerate every personal access token in plaintext
+(`PersonalAccessToken.all`), pull project and group CI variables
+(`Ci::Variable`, `GroupVariable`), and map the repo estate (`Project.all`).
+File-side, add two targets to the Phase 6 list:
+`/etc/gitlab/gitlab-secrets.json` — the per-instance key store protecting
+encrypted CI variables, 2FA state, and tokens at rest — and
+`/var/opt/gitlab/backups/`, where `gitlab-rake gitlab:backup:create`
+archives (repos + database + config) land; one tarball is the whole estate.
+
+Refused from the source, on the record: the Metasploit module names
+`gitlab_exifthumb_rce` and `gitlab_graphql_user_enumeration` do not exist in
+the metasploit-framework repo (verified 404) — use the public PoC scripts
+generically; the `5iveL!fe` legacy default root password is unverified
+against GitLab documentation and stays out; Nessus plugin IDs, Shodan dorks,
+and docker practice images are recon tooling outside this page's scope.

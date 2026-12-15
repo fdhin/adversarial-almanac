@@ -2,11 +2,12 @@
 technology: "Python pip / npm package managers"
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.1
+version: 1.2
 family: build-and-package
 evidence: "7 writeups (see ../internal coverage ledger)"
-provenance: "corpus-mined from 7 strict-gated writeups in the writeup corpus + upstream-verified: pypa/setuptools GHSA-5rjg-fvgr-3xxf / CVE-2025-47273 (affected <78.1.1, fixed 78.1.1, commit 250a6d1, package_index deprecated), GTFOBins pip + easy_install entries (setup.py code execution incl. sudo context; pip config --editor shell), npm docs behavior for .npmrc hierarchy and npm_config_* environment (npmrc files: project, user, global; environment overrides). Accessed 2026-11-12; enrichment 2026-12-02 verified against pip docs v26.3, npm docs v11/v12, NVD/GHSA advisories for pip 26.x/setuptools 78–83/devpi-server 6.x, pypiserver upload defaults, Verdaccio auth configuration, GTFOBins (gtfobins.org) pip/easy_install/npm entries, PEP 668/708 status"
-last-refresh: 2026-12-02
+provenance: "corpus-mined from 7 strict-gated writeups in the writeup corpus + upstream-verified: pypa/setuptools GHSA-5rjg-fvgr-3xxf / CVE-2025-47273 (affected <78.1.1, fixed 78.1.1, commit 250a6d1, package_index deprecated), GTFOBins pip + easy_install entries (setup.py code execution incl. sudo context; pip config --editor shell), npm docs behavior for .npmrc hierarchy and npm_config_* environment (npmrc files: project, user, global; environment overrides). Accessed 2026-11-12; enrichment 2026-12-02 verified against pip docs v26.3, npm docs v11/v12, NVD/GHSA advisories for pip 26.x/setuptools 78–83/devpi-server 6.x, pypiserver upload defaults, Verdaccio auth configuration, GTFOBins (gtfobins.org) pip/easy_install/npm entries, PEP 668/708 status. Supplement 1 2026-12-15: aw-junaid/bug-bounty supply-chain deltas (MIT; accessed 2026-12-15) — audit-side techniques only, no CVEs carried into the unit; additions-only."
+source: "supplement 1 2026-12-15: typosquat manifest audit, third-party artifact inspection (npm pack / pip download), confused tool row — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+last-refresh: 2026-12-15
 ---
 
 Companion page: [[package-managers|pip/npm package managers overview]] — the attack surface model (registry trust + root execution). Tool reference notes live in the separate tools vault; Appendix A names the relevant tools in prose.
@@ -522,3 +523,22 @@ The one claim you can rarely close from outside: whether the private registry's 
 - PEP 708 — Extending the Repository API to Mitigate Dependency Confusion Attacks (rejected April 2026) — https://peps.python.org/pep-0708/
 - pypiserver documentation (upload authentication) — https://pypi.org/project/pypiserver/
 - Verdaccio documentation: configuration and authentication — https://verdaccio.org/docs/configuration/
+
+## Supplement 1 — 2026-12-15 (aw-junaid/bug-bounty deltas, additions-only)
+
+Source: aw-junaid/bug-bounty "Supply Chain Attack" methodology + cheatsheet, rewritten (MIT; accessed 2026-12-15; no CVEs carried — the source's one CVE is out of shape for this unit and was refused). Diff verdict: the source's dependency-confusion mechanics and name/version selection, malicious-sdist and lifecycle-script construction, private-mirror publishing, and lockfile / `--require-hashes` remediation map to Phases 2.4, 3, and 8 — skipped as covered. Surviving deltas: the *audit* half of the ecosystem, which this page never carried, plus one detection tool. CI/CD workflow exploitation (`pull_request_target` and friends) and build-server compromise narratives are a different attack surface — wrong shape here, reported to the owner as a gap.
+
+### Typosquat audit of the target's dependency manifests
+
+The mirror image of §3.4's name selection: from Phase 1 loot (`requirements.txt`, `package.json`, lockfiles), generate the typo candidates of each load-bearing dependency — character deletion, transposition, doubling, homoglyph substitutions (o→0, i→1, l→1), hyphen↔underscore — and check registration on the public registry (`pip index versions <name>`, `npm view <name>`, or the 404-vs-200 of `https://pypi.org/project/<name>/`). Two findings fall out:
+
+- an *unregistered* typo-neighbor of a package the org pulls internally is a squat-reservation gap — the same report shape as §2.4 dependency confusion, different root cause;
+- a *registered* recently-published, low-activity typo-neighbor sitting in the target's lockfile is a possible live squat in the supply chain — inspect the artifact (next item) before touching it, and report it as ecosystem intel, not as your exploit.
+
+### Third-party artifact inspection (the defense side of Phase 3)
+
+The artifact you would *build* in Phase 3 is the same artifact you *read* when a dependency is suspect: `npm pack <name>`, unpack the tarball, and read `package/package.json`'s `scripts` map — every hook that executes on install or uninstall (preinstall / install / postinstall / prepare / preuninstall) — plus the `main` entry and any `child_process` or network import in the entry code; Python: `pip download <name> --no-deps`, unzip the wheel or sdist, and read `setup.py` / `pyproject.toml` build hooks for `os.system` / `subprocess` calls, obfuscated strings, and install-time network egress. The construction knowledge of Phase 3 doubles as the audit checklist.
+
+### confused (visma-prodsec/confused)
+
+One command per manifest to flag names that exist privately but are unclaimed on the public registry — the §2.4 gap-scan as a tool rather than a shell loop. Verified present in the tool's repository; consult its README for the exact manifest-mode flags before scripting it into a report.
