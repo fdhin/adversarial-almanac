@@ -115,7 +115,7 @@ fact-check pass — definition narrowed to the destination-policy
 failure, terminology and precision refinements.
 
 Owner-directed expansion (2026-12-15, from the aw-junaid/bug-bounty
-sweep — MIT, diffed from the local clone at /home/ops/refs/aw-junaid-bug-bounty):
+sweep — MIT, diffed from the local clone):
 [[open-redirect]] created parent-direct as the pilot of the new-class
 wave — overview + playbook, every CVE anchor (Miniflux CVE-2025-67713
 /GHSA-wqv2-4wpg-8hc9, ZITADEL CVE-2026-29067 / GHSA-pfrf-9r5f-73f5,
