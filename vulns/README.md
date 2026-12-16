@@ -212,3 +212,34 @@ mechanism-verified precedent rows (Strapi, memos — not 41657, PILOS with
 the vendor-applied impact discount, fiber, casdoor prefix-match, flask-cors
 ×2); S3/GCS bucket shapes (GCS JSON API ignores bucket origin config);
 CorsMe/CORStest tooling. Unverified leads refused at the merge.
+
+XSS deep-research supplement (2026-12-16, [[xss-bug-bounty]] v1.1 →
+v1.2): three dispatched Claude Opus 4.8 research agents ($5.60 total;
+the DOM Invader v3 announcement as the inspiration, platform facts as
+the substance), merged parent-direct as Supplement 2. Headlines: DOM
+clobbering added as a markup-only source family (WHATWG named-access
+primitive, the HTMLCollection shapes ladder, anchor string-coercion
+with the abc:<> scheme trick, DOMPurify defaults keeping it live
+[SANITIZE_NAMED_PROPS false], and the currentScript-shadowing gadget
+CVE family: Rollup CVE-2024-47068, webpack CVE-2024-43788, Vite
+CVE-2024-45812, DOMPurify IN_PLACE CVE-2026-49459); HTML attribute
+script gadgets (data-* read-flows surviving DOMPurify and CSP,
+MediaWiki CVE-2025-61638 precondition anchor); the request-sink class
+(fetch/XHR/WS/EventSource/sendBeacon/URL-base) with CSPT2CSRF
+(Doyensec) and JSON-source hijacking as the WAF-complete bypass; the
+newer sink set (setHTMLUnsafe + safe twin, sandboxless srcdoc
+origin-execution, base/object/embed URL sinks, contextual fragments);
+web-message channels beyond window.postMessage with per-channel trust
+models (BroadcastChannel same-origin boundary, MessagePort handshake
+checking, SharedWorker onconnect) and the locize CVE-2026-41886
+origin-check anchor; the precise CSP/TT boundary (script-src gates
+execution, never the write; TT is the only write-gate) with the
+three-verdict defense model and Blocked-(seen) ground truth; Trusted
+Types Baseline Feb 2026 (Firefox 148, Safari 26) with the
+createPolicy escape class; the DOM Invader v3 tool surface with its
+agent command API (self.domInvader.call over CDP; docs-404 caveat
+carried; Burp 2026.12.1/.2); the canary-follow character oracle with
+the backslash-last rule; DOMPurify version gates now precise (<3.2.4
+/<3.2.7/<3.4.6, 2.x never patched — a 2.x pin is itself a finding).
+The research refused the brief's "clobber digit" term (no primary
+source uses it).

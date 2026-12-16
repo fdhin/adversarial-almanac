@@ -2,10 +2,10 @@
 class: xss
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.1
-last-refresh: "2026-12-15"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: CSP-bypass deltas (policy injection, unsafe-eval, upload-to-allowed-origin), upload/EXIF carriers, filter-evasion families, tooling flags — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
-provenance: "upstream facts: PortSwigger Web Security Academy (cross-site scripting: reflected, stored, DOM-based; DOM-based vulnerabilities source/sink lists; content security policy; accessed 2026-12-02), OWASP Cross Site Scripting Prevention Cheat Sheet and DOM-based XSS Prevention Cheat Sheet (accessed 2026-12-02), MDN (Element.innerHTML, Content-Security-Policy script-src / require-trusted-types-for / trusted-types, Trusted Types API, Set-Cookie HttpOnly; accessed 2026-12-02), W3C CSP3 and Trusted Types specifications (accessed 2026-12-02), React (react.dev dangerouslySetInnerHTML), Angular (angular.dev security), Vue (vuejs.org template syntax v-html), Cure53 DOMPurify README, Heiderich et al. mXSS research (Cure53, 2013), hahwul/dalfox README (accessed 2026-12-02); corpus: 40 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: aw-junaid/bug-bounty xss.md, csp.md, xss-cheatsheet.md, csp.md cheatsheet (MIT; accessed 2026-12-15) — deltas verified against n8n GHSA-2p9h-rqjw-gm92 (CVE-2026-27578), the PortSwigger WSA CSP page (policy injection via script-src-elem), and the dalfox CLI reference (-b/--blind, --blind-oob); additions-only"
+version: 1.2
+last-refresh: "2026-12-16"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: CSP-bypass deltas (policy injection, unsafe-eval, upload-to-allowed-origin), upload/EXIF carriers, filter-evasion families, tooling flags — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only; supplement 2 2026-12-16: DOM Invader v3 research wave — clobbering family, attribute gadgets, request sinks/CSPT2CSRF, newer sink set, message channels, CSP/TT verdict model, DOMPurify version gates, v3 agent API — merged from three dispatched deep-research reports (claude-opus-4-8), every claim primary-source-verified, additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (cross-site scripting: reflected, stored, DOM-based; DOM-based vulnerabilities source/sink lists; content security policy; accessed 2026-12-02), OWASP Cross Site Scripting Prevention Cheat Sheet and DOM-based XSS Prevention Cheat Sheet (accessed 2026-12-02), MDN (Element.innerHTML, Content-Security-Policy script-src / require-trusted-types-for / trusted-types, Trusted Types API, Set-Cookie HttpOnly; accessed 2026-12-02), W3C CSP3 and Trusted Types specifications (accessed 2026-12-02), React (react.dev dangerouslySetInnerHTML), Angular (angular.dev security), Vue (vuejs.org template syntax v-html), Cure53 DOMPurify README, Heiderich et al. mXSS research (Cure53, 2013), hahwul/dalfox README (accessed 2026-12-02); corpus: 40 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: aw-junaid/bug-bounty xss.md, csp.md, xss-cheatsheet.md, csp.md cheatsheet (MIT; accessed 2026-12-15) — deltas verified against n8n GHSA-2p9h-rqjw-gm92 (CVE-2026-27578), the PortSwigger WSA CSP page (policy injection via script-src-elem), and the dalfox CLI reference (-b/--blind, --blind-oob); additions-only; supplement 2 2026-12-16: three dispatched deep-research reports (claude-opus-4-8; primary-source law, unverified terms refused) — PortSwigger DOM Invader v3 post + Burp 2026.12.1/.2 release notes, WHATWG HTML (named access, dynamic markup insertion) + MDN (setHTMLUnsafe, srcdoc, message channels), PortSwigger DOM-clobbering WSA + 'strikes back' + OWASP clobbering cheat sheet, Cure53 DOMPurify README, W3C Trusted Types WD + web.dev/MDN TT pages (Baseline Feb 2026), Doyensec CSPT2CSRF, Lekies/Kotowicz script-gadgets CCS 2017, OSV/GHSA records for Rollup CVE-2024-47068, webpack CVE-2024-43788, Vite CVE-2024-45812, DOMPurify CVE-2026-49459/CVE-2025-26791/CVE-2025-15599, locize CVE-2026-41886, MediaWiki CVE-2025-61638 — all accessed 2026-12-16"
 ---
 
 # Cross-Site Scripting (XSS) Methodology
@@ -652,3 +652,245 @@ dalfox CLI reference.
     in 3.2 and items 4-6 from a pasted policy. A self-hosted
     blind-XSS platform (ezXSS) is the standing alternative to hosted
     beacons when callback data must stay private.
+
+## Supplement 2 (2026-12-16) — DOM Invader v3 research wave: clobbering, attribute gadgets, request sinks, the defense verdict model
+
+*Source: three dispatched deep-research reports (model claude-opus-4-8,
+research spend $5.60), inspired by the PortSwigger "DOM Invader v3"
+announcement (Gareth Heyes, 2026-12-11; DOM Invader 3 / internal 3.5.0
+landed in Burp 2026.12.1, usable in 2026.12.2) but researching beyond
+the tool to the underlying platform facts. Every claim below is
+verified against a primary source (WHATWG/W3C specs, MDN, web.dev,
+PortSwigger research, DOMPurify README, OSV/GHSA advisory records);
+my brief's "clobber digit" term was refused by the research (no
+primary source uses that label — the anchor-coercion technique is the
+real one). Extends 0.1/0.2, 1.x, 3.2/3.3, the sink inventory, and the
+appendix; no existing content altered beyond the frontmatter bump.*
+
+### 2.1 The sink/defense boundary, stated precisely (extends 3.2/3.3)
+
+- **CSP `script-src` never gates the HTML *write*.** It constrains
+  script sources — `<script src>`, inline blocks, event-handler
+  attributes, `javascript:` navigations, and runtime compilation
+  (`eval`, `Function`, string `setTimeout`/`setInterval` via
+  `'unsafe-eval'`). Writing a string into `innerHTML` /
+  `insertAdjacentHTML` / `document.write` is HTML *parsing*, not a
+  script source — the write always proceeds; what CSP can refuse is
+  the *execution* of what the injected markup tries to run. The
+  operative triage question is never "does CSP stop innerHTML" (it
+  does not) but "does CSP stop what my markup then executes."
+  **Trusted Types is the only CSP-family mechanism that gates the
+  write itself** — `require-trusted-types-for 'script'` makes the sink
+  throw a `TypeError` on any plain string, regardless of content.
+- **Carry the three-verdict model** for "will the defense stop my
+  payload": **Not blocked** (nothing in the policy stops this sink —
+  prioritise); **Restricted** (the write lands but inline
+  scripts/handlers are refused — the verdict is naming your bypass
+  class: script gadgets, dangling markup); **Blocked** (policy
+  prediction, e.g. `eval` without `'unsafe-eval'` — still defeatable
+  via a reachable gadget or policy injection); **Blocked (seen)**
+  (the browser actually reported a CSP violation on this exact call —
+  ground truth, the strongest dead-sink signal). CSP and TT control
+  sinks **per sink, not per page**.
+- **Trusted Types went Baseline February 2026** — Firefox 148
+  (2026-02-24, default-on) and Safari 26 completed Chromium's
+  years-old lead. Enforcement is CSP-delivered and secure-context-only
+  (HTTPS/localhost), with a `Report-Only` staging variant. A sink
+  `TypeError` is now a likely cross-browser signal; absence of one
+  still means nothing (partial real-world adoption).
+- **The TT bypass surface is the policy code.** An identity default
+  policy (`createHTML: s => s`) re-opens every HTML sink while
+  "having Trusted Types"; a reachable named policy with insufficient
+  sanitization is a direct string→sink channel; a lax `trusted-types`
+  directive (`*`, `'allow-duplicates'`) widens who can mint policies.
+  This is 3.3's "lax or injectable policy" with the primitives named.
+
+### 2.2 DOM clobbering — the markup-only source family (new in 0.2/Phase 3)
+
+- **The primitive (WHATWG named-access).** An injected element's `id`
+  — or `name` on `embed`/`form`/`img`/`object` — becomes a property of
+  `window` (and `document`), shadowing an undefined global. One
+  element matches → the property *is* that element; several share the
+  name → an `HTMLCollection`, which is how multi-level clobbering is
+  built. `window.cfg || {}` followed by `cfg.url` into a sink is the
+  canonical shape: **an HTML-injection primitive, no script needed**,
+  that survives any sanitizer permitting `id`/`name`.
+- **The shapes ladder:** one-level `<a id=X>`; two anchors sharing an
+  id with the second `name=url` (`window.cfg.url`); form/child
+  relationships (`<form id=x><output id=y>` → `x.y.value`); three
+  levels with two forms; `RadioNodeList` array-likes; and the
+  attribute-filter bypass — `<input id=attributes>` inside a form
+  clobbers `form.attributes`, so a client-side filter looping
+  attributes to strip handlers finds nothing and leaves `onclick`
+  live.
+- **Getting a string out of a clobber:** a clobbered element coerces
+  via `toString` — an anchor coerces to its `href`, delivering a
+  chosen URL. The browser URL-encodes anchor hrefs (stripping `<>`);
+  the workaround is a non-special scheme (`<a id=x href="abc:<>">` →
+  `x` stringifies to `abc:<>`), with `<base>`-tag variants extending
+  the smuggle. Anchor `username`/`password` components are separately
+  readable.
+- **DOMPurify current defaults:** `ALLOW_DATA_ATTR` **true** (data-*
+  survives — see 2.3); `SANITIZE_NAMED_PROPS` **false** — custom-global
+  clobbering is *not* neutralized by default (only built-in-API
+  clobbering is, via `SANITIZE_DOM`). A DOMPurify-defaults target is
+  still clobberable on its own globals.
+- **The `document.currentScript`-shadowing gadget family (verified
+  anchors):** bundler runtimes resolve their base URL via
+  `document.currentScript`, which a named element shadows —
+  Rollup CVE-2024-47068 (fixed 2.79.2/3.29.5/4.22.4), webpack
+  CVE-2024-43788 (<5.94.0, the `AutoPublicPathRuntimeModule` gadget),
+  Vite CVE-2024-45812 (cjs/iife/umd builds) — all clobber→attacker
+  script URL, all CWE-79. Sanitizer-side: DOMPurify CVE-2026-49459
+  (≤3.4.5, fixed 3.4.6) — `IN_PLACE` sanitization of a clobbered
+  `<form>` root short-circuits attribute sanitization and leaves the
+  handler live; **string-mode `sanitize()` is not affected**.
+
+### 2.3 HTML attribute script gadgets — the data-* read-flow (new family)
+
+A planted element whose *attributes* the page reads can drive a sink
+with no markup breakout: `script.src = el.dataset.src`;
+`$(el).attr('data-html')` into `.html()`;
+`document.querySelector('div[data-src]')` trusting the planted
+element's attribute. Because DOMPurify keeps `data-*` by default and
+CSP that blocks inline script doesn't care about inert attributes,
+the attribute is sanitizer-inert but page-JS-live — **the page's own
+trusted code does the execution** (the script-gadget class, Lekies/
+Kotowicz CCS 2017 lineage). Verified precondition anchor: MediaWiki
+CVE-2025-61638 — `data-*` attributes "almost completely bypass" the
+attribute sanitizer and reach the rendered DOM intact (fixed
+1.39.14/1.43.4/1.44.1). For a script-loading gadget the payload URL is
+`data:,alert(1)//.js` — `javascript:` does not run in `script.src`.
+
+### 2.4 Request sinks, client-side path traversal, and JSON-source hijacking (a new sink class)
+
+- **A source that controls *where* a request goes is a first-class
+  sink.** The class: `fetch`, `XMLHttpRequest`, `WebSocket`,
+  `EventSource`, `navigator.sendBeacon`, and the base argument of
+  `new URL(path, base)`. Nothing is parsed as markup, yet the
+  exploitation is as strong as an `innerHTML` hit: redirect the API
+  call to attacker infrastructure to capture the request (and whatever
+  bearer/cookie it carries), or to serve a controlled response the
+  page then trusts.
+- **Client-side path traversal (CSPT) and CSPT2CSRF** (Doyensec,
+  2024): when a client-controlled value (query, fragment, path
+  segment, stored data) is concatenated into the request *path*,
+  `../` reroutes the request to a different same-origin endpoint —
+  still carrying the victim's cookies and any auto-attached CSRF
+  token. A GET primitive reading an `id` from the URL chains with a
+  state-changing POST primitive to drive actions **past SameSite and
+  token checks** — CSPT "resuscitating" CSRF.
+- **JSON/XML source hijacking (the WAF-complete bypass):** when a URL
+  parameter controls the *base* a page loads its JSON from, pointing
+  it at your server serves malicious JSON the page parses and feeds to
+  a sink — the payload never transits the target server. Hunt it by
+  instrumenting `JSON.parse`/`Response.json()`/`DOMParser`/
+  `responseXML` reads and asking which URL parameter steers their
+  source.
+
+### 2.5 The newer sink set (extends the 0.2 inventory)
+
+`Element.setHTMLUnsafe()` / `ShadowRoot.setHTMLUnsafe()` — parse a
+string as HTML with **no sanitization** ("injection sinks" per MDN),
+and unlike `innerHTML` they **parse declarative shadow roots** from
+the input; the safe twin `setHTML()` sanitizes — the pair's presence
+is a direct tell (`setHTML()` = safe, `setHTMLUnsafe()` = not). A
+shadow root's own `innerHTML`; `srcdoc` set via `setAttribute` (the
+inline document runs in the **embedder's origin** without `sandbox` —
+origin-executing, and a TT sink); `Range.createContextualFragment()`;
+`DOMParser.parseFromString`; and the URL sinks `object.data`,
+`embed.src`, `base.href` (repointing relative script/link/form URLs —
+the DOM-sink twin of the 3.2 CSP `base-uri`/`object-src` rows).
+Injected `<script>` still does not run through these HTML sinks — the
+`img`/`svg` `onerror`/`onload` primitives from 1.2 apply unchanged.
+
+### 2.6 Web-message channels beyond window.postMessage (extends 0.2)
+
+The message-listener surface extends to **BroadcastChannel**
+(same-origin-only — the trust boundary is the origin itself; the
+finding is reachability from an attacker-controlled same-origin
+context, not an origin check), **MessagePort/MessageChannel**
+(capability-based: the origin check must happen at the *handshake* —
+the window message that delivered the port; a handshake accepting a
+port with target origin `*` leaks the capability), **SharedWorker**
+ports (`onconnect` typically trusts `e.data` with no validation), and
+dedicated/service workers. Verified anchor: locize Client SDK
+CVE-2026-41886 (fixed 4.0.21, CWE-346) — the InContext editor's
+listener gated only on `event.data.sender`, a value inside the
+attacker's payload, not the browser-enforced origin → cross-origin
+DOM XSS. Two recurring fix-shape failures to probe for: validating
+`event.source` instead of `event.origin`, and substring origin checks
+(`event.origin.includes("example.com")` passes from
+`example.com.attacker.example`).
+
+### 2.7 The v3-tooling operator deltas (appendix + 0.1)
+
+- **The canary-follow character audit** (refines 0.1's
+  surviving-character record): send each parameter as
+  `canary'"<>\canary`; classify each probe character as it lands —
+  as-is / encoded (to what) / removed. The surviving set *names* the
+  context. **The backslash goes last on purpose:** a page that escapes
+  quotes but not backslashes shows `\'` and `\` as-is — exactly the
+  JS-string breakout where your `\'` becomes `\\'` and re-opens the
+  string.
+- **DOM Invader v3** is no longer a flow-tracer — it runs active
+  hidden-frame scans (closed shadow root, invisible to the page's
+  analytics; default 5 requests/sec; optional CSP/X-Frame-Options
+  stripping on scan frames only): per-parameter scanning including
+  *absent* parameters the page asks `URLSearchParams` for; DOM
+  clobbering of recorded undefined globals; HTML-attribute gadget
+  scanning with selector-planted elements; JSON/XML property tainting
+  (start and end of each value — URL sinks only matter at the start);
+  prototype-pollution gadget scanning with custom technique templates;
+  memory search for URLs and canary destinations; message
+  interception + origin spoofing on all channels above. The **Confirm**
+  action fires a per-run-numbered alert in a background tab — a
+  stray page alert cannot false-confirm; it is the tool form of 1.4's
+  echo-≠-execution discipline. Debugger-backed: worker sink
+  instrumentation, canary-in-requests (the CSPT finder), real trusted
+  events for `isTrusted`-gated handlers, break-at-the-call-statement
+  on minified bundles with source-map mapping.
+- **The agent command API** (agents drive everything above over CDP
+  via `self.domInvader.call(command, params)`): `tasks.list` /
+  `tasks.get` (each job's settings + ordered playbook),
+  `settings.forTask`, `tabs.list`, `findings.wait`/`findings.list`/
+  `findings.confirm`, with findings carrying `nextSteps` (best-first
+  commands). Caveat: the official command-API docs page was **404 at
+  research time** — the command set is grounded in the research post
+  alone, and the wire format is undocumented; expect renames. The same
+  surface ships as **Burp MCP** (Agents → Connect MCP agent; Claude
+  Code and Codex named as clients).
+- DOM Invader 3 (internal 3.5.0) landed in Burp **2026.12.1** and
+  became usable in **2026.12.2** (the fix for "could not be turned
+  on") — the appendix's flow-tracer description is superseded.
+
+### 2.8 Sanitizer currency (extends 3.3 and the appendix)
+
+The DOMPurify advisory lineage now has precise version gates:
+**< 3.2.4** (template-literal mXSS, CVE-2025-26791), **< 3.2.7**
+(`SAFE_FOR_XML` rawtext breakout, CVE-2025-15599 — attribute values
+with closing rawtext tags execute when output lands in rawtext
+elements), **< 3.4.6** (the IN_PLACE clobbering bypass, 2.2 above),
+and the **entire 2.x line** — 2.5.3–2.5.8 was never patched for the
+rawtext class. "Current sanitizer" in remediation means **3.4.6+**,
+and a 2.x pin is itself a reportable finding.
+
+### References (Supplement 2, added 2026-12-16)
+
+- PortSwigger, DOM Invader v3 (Gareth Heyes, 2026-12-11) — https://portswigger.net/research/dom-invader-v3
+- Burp release notes 2026.12.1/.2 — https://portswigger.net/burp/releases/professional-community-2026-12-2
+- WHATWG HTML, named access on the Window object — https://html.spec.whatwg.org/multipage/nav-history-apis.html#named-access-on-the-window-object
+- PortSwigger WSA, DOM clobbering — https://portswigger.net/web-security/dom-based/dom-clobbering
+- PortSwigger, DOM Clobbering strikes back — https://portswigger.net/research/dom-clobbering-strikes-back
+- OWASP DOM Clobbering Prevention Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/DOM_Clobbering_Prevention_Cheat_Sheet.html
+- Cure53 DOMPurify README (defaults + advisory lineage) — https://github.com/cure53/DOMPurify
+- MDN, Element.setHTMLUnsafe / ShadowRoot.setHTMLUnsafe / iframe srcdoc — developer.mozilla.org
+- W3C Trusted Types WD (sink tables, default-policy flow, policy-creation controls) — https://www.w3.org/TR/trusted-types/
+- web.dev, Prevent DOM-based XSS with Trusted Types — https://web.dev/articles/trusted-types
+- MDN, require-trusted-types-for (Baseline Feb 2026) — https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/require-trusted-types-for
+- Doyensec, CSPT2CSRF — https://blog.doyensec.com/2024/07/02/cspt2csrf.html
+- Lekies/Kotowicz et al., Script Gadgets (CCS 2017) — https://www.blackhat.com/docs/us-17/thursday/us-17-Lekies-Dont-Trust-The-DOM-Bypassing-XSS-Mitigations-Via-Script-Gadgets.pdf
+- OSV/GHSA records: GHSA-gcx4-mw62-g8wm (Rollup CVE-2024-47068), GHSA-4vvj-4cpr-p986 (webpack CVE-2024-43788), GHSA-64vr-g452-qvp3 (Vite CVE-2024-45812), GHSA-r47g-fvhr-h676 (DOMPurify CVE-2026-49459), GHSA-w937-fg2h-xhq2 (locize CVE-2026-41886), GHSA-vhxf-7vqr-mrjg (DOMPurify CVE-2025-26791), GHSA-v8jm-5vwx-cfxm (DOMPurify CVE-2025-15599), CVE-2025-61638 (MediaWiki) — osv.dev
+- MDN BroadcastChannel / MessageChannel / MessagePort / SharedWorker — developer.mozilla.org
+
+*Supplement added 2026-12-16: DOM clobbering as a markup-only source family (named-access primitive, shapes ladder, string coercion, DOMPurify-default interplay, the currentScript-shadowing gadget CVE family), HTML attribute script gadgets (data-* read-flows, MediaWiki precondition anchor), the request-sink class (CSPT2CSRF, JSON-source hijacking as a WAF-complete bypass), the newer sink set (setHTMLUnsafe and its safe twin, sandboxless srcdoc origin execution, base/object/embed URL sinks), the expanded web-message channels with per-channel trust models and the locize origin-check anchor, the precise CSP/TT sink-blocking boundary with the three-verdict model, Trusted Types Baseline Feb 2026 and the createPolicy escape class, the DOM Invader v3 tool surface with its agent command API, the canary-follow character oracle, and the DOMPurify version-gate currency — merged from three dispatched deep-research reports (claude-opus-4-8, $5.60), every claim primary-source-verified; the brief's "clobber digit" term refused by the research; the command-API docs 404 caveat carried. Extends 0.1/0.2, 1.2/1.4, 3.2/3.3, and the appendix; no existing content altered beyond the frontmatter version/source/provenance bump.*
