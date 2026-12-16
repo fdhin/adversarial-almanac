@@ -2,10 +2,10 @@
 class: cors
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.1
-last-refresh: "2026-12-15"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: Glances simple-request wildcard read, Litestar unescaped-dot instance, JSONP read channel, OAuth authorization-code theft chain, Corser — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
-provenance: "upstream facts: WHATWG Fetch Standard (CORS protocol §3.2–3.3; Access-Control-Allow-Credentials case-sensitivity §3.3.4; credentials-mode table §3.3.5; accessed 2026-12-02), MDN Web Docs CORS guide (simple-request conditions, preflight headers, Vary: Origin, credentials/wildcard rules, SameSite note; accessed 2026-12-02), PortSwigger Web Security Academy (CORS misconfiguration classes: origin reflection, null trust, prefix/suffix matching, subdomain trust, TLS downgrade, intranet proxy; accessed 2026-12-02), WICG Private Network Access draft + Chrome developers PNA preflight documentation (Access-Control-Request/Allow-Private-Network, secure-context rule, targetAddressSpace; accessed 2026-12-02); corpus: 9 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: aw-junaid/bug-bounty (methodology + CORS cheatsheet; MIT; accessed 2026-12-15), diff-first, additions-only — CVE-2026-33533 and its follow-up CVE-2026-46608 (Glances) against GitHub advisories GHSA-7p93-6934-f4q7/GHSA-87qc-fj39-wccr, CVE-2026-25478 (Litestar 2.19.0, fixed 2.20.0) against GHSA-2p2x-hpg8-cqp2, Corser against the cyinnove repo"
+version: 1.2
+last-refresh: "2026-12-16"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: Glances simple-request wildcard read, Litestar unescaped-dot instance, JSONP read channel, OAuth authorization-code theft chain, Corser — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only; supplement 2 2026-12-16: PNA→LNA supersession, matcher-table rows (extension origins, redirect-taint null, IDN/punycode, scheme/port, path-matcher axis), preflight-side envelope, framework guards + evasions, 7 mechanism-verified precedent rows, S3/GCS shapes, CorsMe/CORStest — merged from three dispatched deep-research reports (claude-opus-4-8), every claim primary-source-verified, additions-only"
+provenance: "upstream facts: WHATWG Fetch Standard (CORS protocol §3.2–3.3; Access-Control-Allow-Credentials case-sensitivity §3.3.4; credentials-mode table §3.3.5; accessed 2026-12-02), MDN Web Docs CORS guide (simple-request conditions, preflight headers, Vary: Origin, credentials/wildcard rules, SameSite note; accessed 2026-12-02), PortSwigger Web Security Academy (CORS misconfiguration classes: origin reflection, null trust, prefix/suffix matching, subdomain trust, TLS downgrade, intranet proxy; accessed 2026-12-02), WICG Private Network Access draft + Chrome developers PNA preflight documentation (Access-Control-Request/Allow-Private-Network, secure-context rule, targetAddressSpace; accessed 2026-12-02); corpus: 9 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: aw-junaid/bug-bounty (methodology + CORS cheatsheet; MIT; accessed 2026-12-15), diff-first, additions-only — CVE-2026-33533 and its follow-up CVE-2026-46608 (Glances) against GitHub advisories GHSA-7p93-6934-f4q7/GHSA-87qc-fj39-wccr, CVE-2026-25478 (Litestar 2.19.0, fixed 2.20.0) against GHSA-2p2x-hpg8-cqp2, Corser against the cyinnove repo; supplement 2 2026-12-16: three dispatched deep-research reports (claude-opus-4-8; primary-source law, unverified leads refused) — WICG LNA explainer + Chrome blog/142 release notes (PNA preflight superseded by the Local Network Access permission prompt), WHATWG Fetch + MDN COEP/fetch-metadata/SameSite (ORB/COOP/COEP non-mitigation, Fetch-Metadata coexistence, third-party-cookie reversal), Chromium extension-CORS and idn docs, MDN Max-Age/Expose-Headers, RustSec RUSTSEC-2024-0421 (idna CVE-2024-12224), AWS/GCS bucket-CORS docs, Spring javadoc, MS Learn ASP.NET CORS, nginx headers module, kube-apiserver reference, GHSA records for the 7 precedent rows (Strapi/memos/PILOS/fiber/casdoor/flask-cors x2), CorsMe/CORStest repos — all accessed 2026-12-16"
 ---
 
 # Cross-Origin Resource Sharing (CORS) Methodology
@@ -509,3 +509,261 @@ and the allowlist remediation. Deltas that survived verification:
   alongside Corsy/CORScanner, with a proxy mode that Burp feeds as an
   upstream and per-finding PoC generation. Same low-volume scoping as
   the other scanners.
+
+## Supplement 2 (2026-12-16) — the browser layer moved, the matcher's missing rows, verified precedent
+
+*Source: three dispatched deep-research reports (model claude-opus-4-8,
+total research spend $5.37), each held to the primary-source law with
+per-claim verification markers; research diffed against this playbook
+before writing. Everything below is verified against a primary source
+(WHATWG/WICG specs, Chrome developer docs, MDN, framework vendor docs,
+RustSec/GHSA advisory records). Refused at the merge: the Chrome-145
+LNA permission-split milestone (lead-grade), Shopizer CVE-2025-51605
+and Eramba CVE-2025-55462 (advisory bodies would not render), and
+CVE-2020-1741's mechanism (same). Extends 2.4, 1.3, 3.1, Phase 2/3,
+and 4.3; corrects one stale mechanism (the PNA preflight) by
+supersession note, per the additions-only contract.*
+
+### 2.1 The browser layer moved (extends 2.4 and 1.3)
+
+- **PNA's preflight is superseded by Local Network Access (LNA).**
+  2.4's mechanism — the `Access-Control-Request/Allow-Private-Network`
+  preflight — is no longer Chrome's gate: PNA was put on hold and
+  replaced by **LNA**, which "gating access on a permission rather than
+  via preflight requests" — "there are no preflights" (WICG explainer).
+  Stable in Chrome 142 (released 2026-10-28). The address-space model
+  gates public→local, public→loopback, and local→loopback across
+  fetch/subresource loads, subframe navigations, service-worker
+  fetches, WebSocket, and WebRTC; top-level navigations are not gated.
+  Operator shift: the gate is now a **victim permission click**, not a
+  server-emitted header — the internal host no longer answers a
+  preflight you can inspect or reason about, and the evidence to
+  capture becomes whether the LNA prompt appeared and was granted, per
+  Chrome version. The secure-context requirement carries over (an
+  `http://` or sandboxed launcher cannot request it), and the
+  capability is delegated to subframes via the
+  `local-network-access` Permissions-Policy feature. Non-Chromium
+  browsers have no equivalent gate — 2.4's "enforcement varies by
+  browser" hedge still governs there.
+- **ORB/CORP/COOP/COEP do not gate this class.** A cors-mode read
+  granted by ACAO+ACAC is handed to JavaScript by the CORS machinery
+  itself; ORB/CORB only inspect **no-cors/opaque** responses (the
+  bytes the attacker page already cannot read), and COEP's CORP check
+  bites only on no-cors embeds ("requests made in cors mode won't be
+  blocked by COEP … but must still be permitted by CORS" — MDN). Do
+  not treat any of these headers as a mitigation of a reflected-origin
+  credentialed read — name that in the report when a triager raises
+  them.
+- **Fetch Metadata coexists with the bug.** A Resource Isolation
+  Policy on `Sec-Fetch-Site`/`Mode`/`Dest` rejects cross-site requests
+  before processing, and the `Sec-` prefix makes the headers
+  unforgeable from page JavaScript — but endpoints "intended for
+  cross-site contexts (e.g., CORS)" must be explicitly exempted for
+  the feature to function, so the exempted CORS endpoint is precisely
+  where the misconfiguration lives. A read that should work and
+  doesn't: name Fetch Metadata as the reason; a working read: the
+  defense was scoped around the path.
+- **The credentialed-read branch is now Chrome-centric.** Google
+  reversed the universal third-party-cookie phase-out (April 2025), so
+  `SameSite=None; Secure` cookies still ride cross-site in Chrome by
+  default and the 1.3/2.1 precondition holds there. Safari (ITP) and
+  Firefox (ETP/Total Cookie Protection) block third-party cookies by
+  default — against those browsers the credentialed cross-site read is
+  dead regardless of `SameSite`. State the browser when claiming the
+  credentialed branch.
+
+### 2.2 The matcher table's missing rows (extends 3.1)
+
+- **Extension-scheme origins.** Only extension background/service-worker
+  contexts emit `Origin: chrome-extension://<id>` /
+  `moz-extension://<uuid>` (content-script fetches have carried the
+  *host page's* origin since Chrome 85, with an automatic background
+  retry). A backend that keeps a browser extension working by
+  reflecting any `chrome-extension://` origin with `ACAC: true` is the
+  arbitrary-reflection bug in a scheme costume. The Firefox tell:
+  `moz-extension` origins embed a per-install random UUID, so *no
+  exact allowlist of one is possible* — any rule accepting a
+  `moz-extension` origin is by construction a prefix/substring match
+  worth probing.
+- **Redirect-taint is the null mechanism — one hop is enough.** The
+  Fetch Standard serializes a request's origin as `null` once a
+  redirect in the chain crosses origins, and the flag **persists for
+  the rest of the chain even if the final hop lands back same-origin**
+  (A → B → A emits `Origin: null`). An allowlist trusting `null` is
+  therefore reachable from any flow routable through a single
+  cross-origin hop — an open redirect on the target itself is a clean
+  trigger, which chains this class to open-redirect findings.
+- **IDN/punycode normalization mismatch.** A matcher that runs one
+  side through a buggy IDNA implementation can equate two different
+  hosts: Rust `idna` ≤ 0.5.0 accepted punycode labels that decode to
+  nothing non-ASCII (CVE-2024-12224 / RUSTSEC-2024-0421, fixed in
+  `idna` 1.0.0+ / `url` 2.5.4+, root cause UTS 46 pre-rev-33), so
+  `xn--`-masked variants of a trusted name compared equal after
+  processing. Probe allowlisted hosts with their Unicode, `xn--`, and
+  masked-that-decodes-back forms. Related browser note: Chromium's
+  punycode/lookalike display defense is scheme-gated to `http`/`https`
+  — the browser will not backstop a confusable riding `ws://` or a
+  custom scheme.
+- **The origin is scheme+host+port; matchers drop the tuple's
+  halves.** A check comparing only the host admits
+  `http://trusted.example` and `https://trusted.example:1337` — and
+  the localhost family is the live instance:
+  `http://localhost:3000`-style dev allowlists that trust `localhost`
+  without the port open every local port a malicious page can bind
+  (the DNS-rebinding adjacency). WebSocket handshakes carry an
+  `Origin` header but are **not** CORS-governed: the WS endpoint's
+  origin allowlist is entirely hand-rolled, so a matcher reusing the
+  HTTP allowlist or treating `wss://` as `https://` is a distinct
+  bypass surface — probe it separately.
+- **The resource-matcher axis (paths, not origins).** Per-path CORS
+  policy selection is a second matcher the 3.1 table (all origin-side)
+  does not model. flask-cors ≤ 5.0.0 (fixed 6.0.0) carried both
+  documented bugs: CVE-2024-6839 — the matcher "prioritizes longer
+  regex patterns over more specific ones," so the *less-restrictive*
+  rule wins on a sensitive path (CWE-41); CVE-2024-6866 — path
+  matching is case-insensitive (the host-matching `try_match` reused
+  for paths), so `/API/SECRET` draws the rule meant for `/public`
+  (CWE-178). When an app sets different CORS policies per path, probe
+  path casing and overlapping partial-path variants.
+
+### 2.3 The preflight-side envelope (extends Phases 2–3)
+
+- **`Access-Control-Max-Age`: caps and the stale-permission window —
+  not poisoning.** The CORS-preflight cache is keyed per (network
+  partition, serialized origin, URL, credentials, method, header
+  name), so one origin cannot poison another's entry —
+  "preflight-cache poisoning" is not a thing in a conformant browser.
+  The real quirk: caps (5 s default when absent; 2 h Chromium since
+  v76; 24 h Firefox) mean a cached `Allow-Methods`/`Allow-Headers`
+  grant outlives a server-side tightening until expiry — a wide
+  `Max-Age` widens the exploitation window of a confirmed bypass.
+- **`Allow-Headers`/`Allow-Methods` reflection is the preflight-side
+  twin of Origin reflection.** A server echoing
+  `Access-Control-Request-Headers` into `Allow-Headers` (or the
+  request method into `Allow-Methods`) without an allowlist lets the
+  attacker page add otherwise-blocked headers/methods to the
+  credentialed request — combine with an origin bypass for the full
+  primitive. Two over-claims to kill: an `OPTIONS` preflight never
+  carries credentials and never executes the handler, so "auth bypass
+  via OPTIONS" is a middleware-*ordering* story (auth before CORS
+  401s legitimate preflights; CORS before authz reveals endpoint
+  existence), not an authorization bypass; and
+  `Allow-Headers: Authorization` only permits a *script-supplied*
+  `Authorization` value — the attacker page still cannot read or set
+  the victim's app-issued token, so it is a smell, not the
+  credentialed-read primitive.
+- **`Access-Control-Expose-Headers` is a response-header leak
+  channel.** Cross-origin scripts read only the safelisted response
+  headers by default; anything else — a CSRF token echoed in a
+  header, `X-Subject-Token`, internal correlation/debug headers — is
+  readable *because the server named it* in `Expose-Headers`. Edge
+  rules: `*` in `Expose-Headers` works only for non-credentialed
+  responses (on `ACAC: true` it is the literal name `*` and matches
+  nothing), and `Authorization` must always be listed explicitly. Once
+  an origin bypass + traveling credentials are established, enumerate
+  what `Expose-Headers` reveals.
+
+### 2.4 Framework guards and their evasions (extends 4.3)
+
+Spring (`IllegalArgumentException` on `allowCredentials`+`allowedOrigins
+"*"`), ASP.NET Core (invalid CORS response on `AllowAnyOrigin`+
+`AllowCredentials`), and gofiber/fiber (startup panic, the
+CVE-2024-25124 fix) all **refuse** the literal `*`+credentials pair.
+Finding it in the wild therefore means an operator defeated a guard —
+and the guard's blind spot is the same everywhere: **reflecting the
+caller's Origin** puts a concrete value in ACAO and passes all three.
+The named idioms:
+
+- **Spring `allowedOriginPatterns`** — the sanctioned
+  credential-compatible alternative echoes *the matched origin* (not
+  `*`) with `ACAC: true`, so a broad pattern
+  (`https://*.domain1.com`, `[*]` port lists, unpinned scheme) is a
+  credentialed reflection that passed the framework's own validation.
+  Probe Spring targets for pattern breadth, not just the literal `*`.
+- **ASP.NET Core `SetIsOriginAllowed(_ => true)`** with
+  `AllowCredentials` — Microsoft's own doc names this as the insecure
+  bypass idiom; it is .NET's reflection form. Also: `UseCors` must sit
+  between `UseRouting` and `UseEndpoints`/`UseAuthorization` — a
+  misordered pipeline drops CORS headers on some responses, so
+  "intermittent/absent ACAO" in triage means re-test, not "unshared."
+- **nginx `add_header`** — the hand-rolled reflection is
+  `add_header Access-Control-Allow-Origin $http_origin always;` beside
+  the credentials header. Two doc facts shape testing: `add_header`
+  applies by default only to 200/201/204/206/301/302/303/304/307/308
+  (no `always` → error responses carry no ACAO — absence on a 4xx is
+  not evidence of unshared), and `add_header` directives are inherited
+  from the previous level *only if the current level defines none* — a
+  `location` block with any `add_header` silently drops server-level
+  CORS headers, so enumerate per-location.
+- **kube-apiserver `--cors-allowed-origins`** — takes regexes with an
+  explicit anchoring warning (`^`/`//` … `$`/`:`); an unanchored
+  `example.com` admits `https://example.com.attacker.example` — the
+  3.1 unanchored-regex row at infrastructure scale. Credentialed
+  nuance: the API server authenticates via `Authorization` bearer
+  tokens the attacker page cannot set, so the browser-read value is
+  hardening-grade unless a cookie-auth proxy sits in front.
+
+### 2.5 Verified precedent rows (extend the Supplement-1 instance list)
+
+| CVE / GHSA | Product · gate | Mechanism (per advisory) |
+|---|---|---|
+| CVE-2025-53092 / GHSA-9329-mxxw-qwf8 | Strapi `<5.20.0` → 5.20.0 | Default: reflects `Origin` + `ACAC: true`, no allowlist (CVSS 7.5) |
+| CVE-2024-41659 / GHSA-p4fx-qf2h-jpmj | memos `<0.21.0` → 0.21.0 | Arbitrary origin reflected with `ACAC: true` (GHSL-2024-034; CVSS v4 8.6) — note: 416**59**, not 41657 (the casdoor ID aggregators conflate) |
+| CVE-2025-62523 / GHSA-pgfw-f4mp-5445 | PILOS `<4.8.0` → 4.8.0 | Reflection + `ACAC: true`, but the vendor's own advisory applies this playbook's 1.3 discount: Laravel session handling means requests are not cross-site-authenticated by default (CVSS 6.3) — the honest-impact precedent |
+| CVE-2024-25124 / GHSA-fmg4-x8pw-hjhg | gofiber/fiber `<2.52.1` → 2.52.1 | Middleware permitted `*`+credentials; fix = startup panic (CVSS 9.4) |
+| CVE-2024-41657 / GHSA-mchx-7j67-8mcf | casdoor (version range self-contradictory in the advisory; no patched version listed) | **Prefix-only** Origin check — `localhost.example.com` passes (GHSL-2024-035; CVSS v4 8.6): the 3.1 `startswith` row, not reflection |
+| CVE-2024-6839 / GHSA-7rxf-gvfg-47g4 | flask-cors `<=5.0.1` → 6.0.0 | Path-regex ordering picks the less-restrictive per-path rule (CWE-41) |
+| CVE-2024-6866 / GHSA-43qf-4rqw-9q2g | flask-cors `<=5.0.1` → 6.0.0 | Case-insensitive path matching exposes restricted paths (CWE-178) |
+
+### 2.6 Cloud object-storage shapes (prose pointers)
+
+- **S3** — bucket `CORSRule` entries (`AllowedOrigins`, `AllowedMethods`,
+  `AllowedHeaders`, `ExposeHeaders`, `MaxAgeSeconds`); matching is exact
+  except one `*` wildcard per string (`http://*.example.com` = every
+  subdomain, including attacker-controllable ones). Impact is
+  "any site reads the bucket's objects," not a cookie-credentialed
+  read. The aws unit owns the ecosystem side.
+- **GCS** — two sharp edges: the **JSON API always allows CORS and
+  returns default CORS headers regardless of the bucket's `origin`
+  configuration** (only the XML API endpoints enforce the allowlist —
+  a locked-down config can mask a fully-open JSON endpoint), and GCS
+  never returns `Access-Control-Allow-Credentials`, so the
+  credentialed-read branch does not apply to buckets directly. The
+  gcp unit owns the ecosystem side.
+
+### 2.7 Tooling deltas (appendix)
+
+- **CorsMe** (Shivangx01b, Go) — automates the 3.1 matcher table
+  directly (reflection, prefix, suffix, unescaped dot, `null`,
+  special-character tricks); same low-volume scoping as Corsy.
+- **CORStest** (RUB-NDS, Python 2) — James-Kettle-research lineage;
+  dated dependency caveats.
+- **Maintenance status** — Corsy last pushed ~2022, CORScanner ~2021:
+  known and acceptable (the class is stable); CorsMe is the more
+  recent shape. Corser remains the proxy-integrated option.
+
+### References (Supplement 2, added 2026-12-16)
+
+- WICG Local Network Access explainer — https://github.com/WICG/local-network-access/blob/main/explainer.md
+- Chrome for Developers, New permission prompt for Local Network Access — https://developer.chrome.com/blog/local-network-access
+- Chrome 142 release notes — https://developer.chrome.com/release-notes/142
+- WHATWG Fetch Standard (preflight cache keying, response tainting, origin serialization) — https://fetch.spec.whatwg.org/
+- MDN, Cross-Origin-Embedder-Policy (cors-mode requests not blocked by COEP) — https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cross-Origin-Embedder-Policy
+- web.dev, Protect your resources from web attacks with Fetch Metadata — https://web.dev/articles/fetch-metadata
+- MDN, Fetch metadata request headers — https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Fetch_metadata
+- MDN, Set-Cookie SameSite — https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie/SameSite
+- Chromium, Changes to Cross-Origin Requests in Extension Content Scripts — https://chromium.org/Home/chromium-security/extension-cors
+- Chromium docs/idn.md (scheme-gated lookalike defense) — https://chromium.googlesource.com/chromium/src/+/main/docs/idn.md
+- MDN, Access-Control-Max-Age (browser caps) — https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Access-Control-Max-Age
+- MDN, Access-Control-Expose-Headers — https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Access-Control-Expose-Headers
+- RustSec RUSTSEC-2024-0421 / CVE-2024-12224, idna punycode comparison — https://rustsec.org/advisories/RUSTSEC-2024-0421.html
+- AWS S3, Elements of a CORS configuration — https://docs.aws.amazon.com/AmazonS3/latest/userguide/cors-configuration.html
+- Google Cloud Storage, Configuring CORS — https://cloud.google.com/storage/docs/configuring-cors
+- Spring Framework javadoc, CorsConfiguration (validateAllowCredentials, allowedOriginPatterns) — https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/web/cors/CorsConfiguration.html
+- Microsoft Learn, Enable CORS in ASP.NET Core (SetIsOriginAllowed warning, UseCors ordering) — https://learn.microsoft.com/en-us/aspnet/core/security/cors
+- nginx, ngx_http_headers_module (add_header status codes, inheritance) — https://nginx.org/en/docs/http/ngx_http_headers_module.html
+- Kubernetes kube-apiserver reference (--cors-allowed-origins anchoring) — https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+- GHSA-9329-mxxw-qwf8, GHSA-p4fx-qf2h-jpmj, GHSA-pgfw-f4mp-5445, GHSA-fmg4-x8pw-hjhg, GHSA-mchx-7j67-8mcf, GHSA-7rxf-gvfg-47g4, GHSA-43qf-4rqw-9q2g — github.com/advisories
+- CorsMe — https://github.com/Shivangx01b/CorsMe · CORStest — https://github.com/RUB-NDS/CORStest
+
+*Supplement added 2026-12-16: PNA→LNA supersession with the Chrome-142 permission model, ORB/COOP/COEP non-mitigation and Fetch-Metadata coexistence, the Chrome-centric credentialed-read note; matcher rows for extension origins, redirect-taint null, IDN/punycode (CVE-2024-12224), scheme/port tuple with the WS hand-rolled-allowlist surface, and the resource-matcher (path) axis (flask-cors CVE-2024-6839/6866); the preflight-side envelope (Max-Age caps and the stale-permission window, Allow-Headers/Methods reflection with the OPTIONS and Authorization over-claims killed, Expose-Headers as the leak channel); framework guards (Spring/ASP.NET/fiber) with their named evasions (allowedOriginPatterns breadth, SetIsOriginAllowed, nginx add_header mechanics, kube-apiserver anchoring); seven mechanism-verified precedent rows; S3/GCS bucket shapes; CorsMe/CORStest — merged from three dispatched deep-research reports (claude-opus-4-8), every claim primary-source-verified at write time; unverified leads refused. Two myths corrected in passing: cross-origin preflight-cache poisoning and OPTIONS auth bypass. Extends 1.3, 2.4, 3.1, Phases 2–3, 4.3, and the appendix; no existing content altered beyond the frontmatter version/source/provenance bump.*

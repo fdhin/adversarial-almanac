@@ -188,3 +188,27 @@ nuclei template path), frame-ancestors path bypass refused (bogus —
 frame-ancestors takes no paths), fabricated named-victim case
 studies excluded, framework header-sanitizer claims corrected
 against primary docs (PHP/Django/Node all reject CRLF in headers).
+
+CORS deep-research supplement (2026-12-16, [[cors-bug-bounty]] v1.1 →
+v1.2): three dispatched Claude Opus 4.8 research agents (browser
+enforcement, matcher/preflight surface, verified CVE corpus + framework
+taxonomy; $5.37 total), merged parent-direct as Supplement 2. Headlines:
+PNA preflight superseded by Chrome 142's Local Network Access permission
+prompt (the intranet branch's gate is now a victim click, not a server
+header); ORB/COOP/COEP confirmed non-mitigations for cors-mode reads;
+Fetch-Metadata coexistence (CORS endpoints are the exempted ones); the
+credentialed-read branch is Chrome-centric post-cookie-reversal; matcher
+rows for extension origins (moz-extension UUID makes any accept rule a
+prefix match), redirect-taint null (one cross-origin hop suffices —
+chains to open redirect), IDN/punycode (CVE-2024-12224, idna), the
+scheme/port tuple with the hand-rolled WebSocket allowlist surface, and
+the new resource-matcher (path) axis (flask-cors CVE-2024-6839/6866);
+preflight envelope (Max-Age caps + stale-permission window, Allow-Headers
+reflection, Expose-Headers leak channel; preflight-cache-poisoning and
+OPTIONS-bypass myths corrected); framework guards and named evasions
+(Spring allowedOriginPatterns breadth, ASP.NET SetIsOriginAllowed(_ =>
+true), nginx add_header mechanics, kube-apiserver anchoring); seven
+mechanism-verified precedent rows (Strapi, memos — not 41657, PILOS with
+the vendor-applied impact discount, fiber, casdoor prefix-match, flask-cors
+×2); S3/GCS bucket shapes (GCS JSON API ignores bucket origin config);
+CorsMe/CORStest tooling. Unverified leads refused at the merge.
