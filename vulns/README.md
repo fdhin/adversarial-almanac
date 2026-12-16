@@ -243,3 +243,31 @@ the backslash-last rule; DOMPurify version gates now precise (<3.2.4
 /<3.2.7/<3.4.6, 2.x never patched — a 2.x pin is itself a finding).
 The research refused the brief's "clobber digit" term (no primary
 source uses it).
+
+XSS supplement 3 (2026-12-16, [[xss-bug-bounty]] v1.2 → v1.3): the
+Scalable Vector Grief wave — PortSwigger post (payloads post-sourced)
+plus two dispatched Claude Opus 4.8 research agents ($4.62). Headlines:
+the XSLT engine-gate (Chrome 158 stable removed document-driven XSLT
+2026-11-17; Firefox alive with Aug-2027 sunset; Safari alive, no
+date) making the xml-stylesheet and Link-header XSLT chains
+Firefox/Safari-only; the Firefox Link-header carrier grounded in open
+Bugzilla 2041923 (stylesheet loader force-sets text/xml — MIME and
+nosniff bypassed, sec-low unpatched); namespace switching as an
+XML-parser fact (per-node namespaceURI vs name-walking sanitizers;
+distinct from 3.3's mXSS round-trip framing); the camelCase selector
+hazard (WHATWG adjustment table; foreignobject never matches a
+lowercased querySelectorAll; same gap in attribute space via mixed-case
+xlink:href); SMIL animation as a deferred attribute write (href
+steering with fill=freeze persistence) with the advisory corpus —
+sanitize-html CVE-2026-84371/113657/145156, Roundcube CVE-2025-68461
+(KEV), DOMPurify Mizu fix 3.2.7 + CVE-2026-116802 fix 3.4.17 (the
+sanitizer floor is now 3.4.17+); Safari importing image files as SVG
+via use against the SVG 2 spec's own type rule (the carrier GIF need
+not render — validators see a harmless image); the serializer-side
+escaping lesson from the Cloudflare /cdn-cgi/image/ chain
+(validate-then-reserialize sanitizers regaining XSS on output, the
+processing-instruction polyglot, sniffing + cached-CSP strip); and the
+status board (six bypassed libraries with no post-October advisories —
+absence ≠ patch; darylldoyle "held then hardened" with its own ~10
+advisory wave; why DOMPurify held — per-node namespace checks +
+svgDisallowed defaults). Unverified leads refused.

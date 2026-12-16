@@ -2,10 +2,10 @@
 class: xss
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.2
+version: 1.3
 last-refresh: "2026-12-16"
-source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: CSP-bypass deltas (policy injection, unsafe-eval, upload-to-allowed-origin), upload/EXIF carriers, filter-evasion families, tooling flags — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only; supplement 2 2026-12-16: DOM Invader v3 research wave — clobbering family, attribute gadgets, request sinks/CSPT2CSRF, newer sink set, message channels, CSP/TT verdict model, DOMPurify version gates, v3 agent API — merged from three dispatched deep-research reports (claude-opus-4-8), every claim primary-source-verified, additions-only"
-provenance: "upstream facts: PortSwigger Web Security Academy (cross-site scripting: reflected, stored, DOM-based; DOM-based vulnerabilities source/sink lists; content security policy; accessed 2026-12-02), OWASP Cross Site Scripting Prevention Cheat Sheet and DOM-based XSS Prevention Cheat Sheet (accessed 2026-12-02), MDN (Element.innerHTML, Content-Security-Policy script-src / require-trusted-types-for / trusted-types, Trusted Types API, Set-Cookie HttpOnly; accessed 2026-12-02), W3C CSP3 and Trusted Types specifications (accessed 2026-12-02), React (react.dev dangerouslySetInnerHTML), Angular (angular.dev security), Vue (vuejs.org template syntax v-html), Cure53 DOMPurify README, Heiderich et al. mXSS research (Cure53, 2013), hahwul/dalfox README (accessed 2026-12-02); corpus: 40 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: aw-junaid/bug-bounty xss.md, csp.md, xss-cheatsheet.md, csp.md cheatsheet (MIT; accessed 2026-12-15) — deltas verified against n8n GHSA-2p9h-rqjw-gm92 (CVE-2026-27578), the PortSwigger WSA CSP page (policy injection via script-src-elem), and the dalfox CLI reference (-b/--blind, --blind-oob); additions-only; supplement 2 2026-12-16: three dispatched deep-research reports (claude-opus-4-8; primary-source law, unverified terms refused) — PortSwigger DOM Invader v3 post + Burp 2026.12.1/.2 release notes, WHATWG HTML (named access, dynamic markup insertion) + MDN (setHTMLUnsafe, srcdoc, message channels), PortSwigger DOM-clobbering WSA + 'strikes back' + OWASP clobbering cheat sheet, Cure53 DOMPurify README, W3C Trusted Types WD + web.dev/MDN TT pages (Baseline Feb 2026), Doyensec CSPT2CSRF, Lekies/Kotowicz script-gadgets CCS 2017, OSV/GHSA records for Rollup CVE-2024-47068, webpack CVE-2024-43788, Vite CVE-2024-45812, DOMPurify CVE-2026-49459/CVE-2025-26791/CVE-2025-15599, locize CVE-2026-41886, MediaWiki CVE-2025-61638 — all accessed 2026-12-16"
+source: "authored to vault conventions; facts verified against upstream sources 2026-12-02; supplement 1 2026-12-15: CSP-bypass deltas (policy injection, unsafe-eval, upload-to-allowed-origin), upload/EXIF carriers, filter-evasion families, tooling flags — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only; supplement 2 2026-12-16: DOM Invader v3 research wave — clobbering family, attribute gadgets, request sinks/CSPT2CSRF, newer sink set, message channels, CSP/TT verdict model, DOMPurify version gates, v3 agent API — merged from three dispatched deep-research reports (claude-opus-4-8), every claim primary-source-verified, additions-only; supplement 3 2026-12-16: Scalable Vector Grief SVG-sanitizer families — XSLT engine-gate, namespace switching, camelCase selector hazard, SMIL href-steering CVE family, Safari use-image-import, Link-header XSLT, serializer-side escaping — payloads post-sourced, beyond-post claims primary-source-verified, additions-only"
+provenance: "upstream facts: PortSwigger Web Security Academy (cross-site scripting: reflected, stored, DOM-based; DOM-based vulnerabilities source/sink lists; content security policy; accessed 2026-12-02), OWASP Cross Site Scripting Prevention Cheat Sheet and DOM-based XSS Prevention Cheat Sheet (accessed 2026-12-02), MDN (Element.innerHTML, Content-Security-Policy script-src / require-trusted-types-for / trusted-types, Trusted Types API, Set-Cookie HttpOnly; accessed 2026-12-02), W3C CSP3 and Trusted Types specifications (accessed 2026-12-02), React (react.dev dangerouslySetInnerHTML), Angular (angular.dev security), Vue (vuejs.org template syntax v-html), Cure53 DOMPurify README, Heiderich et al. mXSS research (Cure53, 2013), hahwul/dalfox README (accessed 2026-12-02); corpus: 40 writeup files (marker-gated; internal coverage ledger); supplement 1 2026-12-15: aw-junaid/bug-bounty xss.md, csp.md, xss-cheatsheet.md, csp.md cheatsheet (MIT; accessed 2026-12-15) — deltas verified against n8n GHSA-2p9h-rqjw-gm92 (CVE-2026-27578), the PortSwigger WSA CSP page (policy injection via script-src-elem), and the dalfox CLI reference (-b/--blind, --blind-oob); additions-only; supplement 2 2026-12-16: three dispatched deep-research reports (claude-opus-4-8; primary-source law, unverified terms refused) — PortSwigger DOM Invader v3 post + Burp 2026.12.1/.2 release notes, WHATWG HTML (named access, dynamic markup insertion) + MDN (setHTMLUnsafe, srcdoc, message channels), PortSwigger DOM-clobbering WSA + 'strikes back' + OWASP clobbering cheat sheet, Cure53 DOMPurify README, W3C Trusted Types WD + web.dev/MDN TT pages (Baseline Feb 2026), Doyensec CSPT2CSRF, Lekies/Kotowicz script-gadgets CCS 2017, OSV/GHSA records for Rollup CVE-2024-47068, webpack CVE-2024-43788, Vite CVE-2024-45812, DOMPurify CVE-2026-49459/CVE-2025-26791/CVE-2025-15599, locize CVE-2026-41886, MediaWiki CVE-2025-61638 — all accessed 2026-12-16; supplement 3 2026-12-16: two dispatched deep-research reports (claude-opus-4-8; primary-source law) — PortSwigger Scalable Vector Grief (payloads post-sourced), Chrome XSLT deprecation page (Ch158/Ch176), Mozilla dev-platform Intent to Unship XSLT, Bugzilla 2041923 (Link-header XSLT, open sec-low), mizu.re animateTransform primary, GHSA-c6gr-qvv4-5v3f/CVE-2026-116802 (DOMPurify 3.4.17), WHATWG parsing sections, SVG 2 struct/linking + SVG Animations L2, DOMPurify wiki + src/tags.ts, darylldoyle advisory wave + CVE-2026-107380, Searchlight/Assetnote Cloudflare cdn-cgi chain, OSV Roundcube CVE-2025-68461 + sanitize-html CVE-2026-84371/113657/145156, WebKit Safari 27 notes — all accessed 2026-12-16"
 ---
 
 # Cross-Site Scripting (XSS) Methodology
@@ -894,3 +894,220 @@ and a 2.x pin is itself a reportable finding.
 - MDN BroadcastChannel / MessageChannel / MessagePort / SharedWorker — developer.mozilla.org
 
 *Supplement added 2026-12-16: DOM clobbering as a markup-only source family (named-access primitive, shapes ladder, string coercion, DOMPurify-default interplay, the currentScript-shadowing gadget CVE family), HTML attribute script gadgets (data-* read-flows, MediaWiki precondition anchor), the request-sink class (CSPT2CSRF, JSON-source hijacking as a WAF-complete bypass), the newer sink set (setHTMLUnsafe and its safe twin, sandboxless srcdoc origin execution, base/object/embed URL sinks), the expanded web-message channels with per-channel trust models and the locize origin-check anchor, the precise CSP/TT sink-blocking boundary with the three-verdict model, Trusted Types Baseline Feb 2026 and the createPolicy escape class, the DOM Invader v3 tool surface with its agent command API, the canary-follow character oracle, and the DOMPurify version-gate currency — merged from three dispatched deep-research reports (claude-opus-4-8, $5.60), every claim primary-source-verified; the brief's "clobber digit" term refused by the research; the command-API docs 404 caveat carried. Extends 0.1/0.2, 1.2/1.4, 3.2/3.3, and the appendix; no existing content altered beyond the frontmatter version/source/provenance bump.*
+
+## Supplement 3 (2026-12-16) — Scalable Vector Grief: SVG-sanitizer bypass families
+
+*Source: PortSwigger, "Scalable Vector Grief" (Gareth Heyes,
+2026-10-27 — six of eight popular SVG sanitizers bypassed; DOMPurify and
+darylldoyle/svg-sanitizer held) plus two dispatched deep-research
+reports (claude-opus-4-8, $4.62) that engine-gated the payloads,
+grounded the platform mechanics in WHATWG/W3C specs, and pulled the
+advisory corpus. Payloads are post-sourced facts, quoted as the post
+states them; everything beyond the post is primary-source-verified;
+unverified leads were refused. Extends 1.2 (the svg-onload scope),
+3.1/3.3 (the filter-evasion and sanitizer families), Supplement 1
+item 3 (SVG upload carriers), and Supplement 2 §2.8 (sanitizer
+currency); no existing content altered beyond the frontmatter bump.*
+
+### 3.1 The engine gate comes first: XSLT is dead in Chromium, alive in Firefox/Safari
+
+Two of the post's chains ride document-driven XSLT (3.5 below). The
+engine map, checked 2026-12-16: **Chrome removed native XSLT in
+Chrome 158 (2026-11-17)** — off on Stable for everyone except
+Origin-Trial and Enterprise-Policy participants, with full removal
+(Ch176, 2027-08-17) pending; Edge follows. **Firefox still executes
+XSLT** (removal intent posted 2026-08-26, all-channels target Aug
+2027; ESR 153 unaffected). **Safari still executes XSLT** (supportive
+of removal, no date). Every XSLT payload below is a Firefox/Safari
+probe, never a Chromium one — and the Firefox window is time-limited.
+
+### 3.2 Namespace switching: the XML fact name-walking sanitizers cannot see
+
+A standalone `image/svg+xml` document is parsed by the **XML parser**,
+where every element carries its namespace and a child may override
+its parent's default. So a single element inside an SVG root that
+declares `xmlns="http://www.w3.org/1999/xhtml"` **is an HTML element
+and renders as one** — `<svg …><frame
+xmlns="http://www.w3.org/1999/xhtml"
+src="javascript:alert(document.domain)"/></svg>` (an `<iframe
+srcdoc>` variant works the same way). The platform asks "is this
+HTML?" per node via `namespaceURI`; a sanitizer walking localNames
+against an allowlist never asks, classifies the node as an unknown
+SVG tag, and passes it. Note this is the *inverse* of 3.3's
+namespace-confusion mXSS (an HTML round-trip reparse): here there is
+no round-trip at all — it is a sanitizer parse gap, and the defense
+is per-node namespace checking, not reparsing.
+
+- The inline-`<svg>`-in-HTML counterpart is spec-named: the HTML
+  parser's **integration points** are exactly `foreignObject`,
+  `desc`, and `title` — descendants parse as HTML. `foreignObject`
+  is the sanctioned door in both worlds, and a sanitizer must treat
+  it identically in both.
+
+### 3.3 The camelCase selector hazard
+
+The HTML tokenizer lowercases tag names, but tree construction
+restores SVG casing: the WHATWG adjustment table maps
+`foreignobject` → `foreignObject` (also `lineargradient` →
+`linearGradient`, `clippath` → `clipPath`, `textpath` → `textPath`,
+the `fe*` primitives). In standalone XML the author writes the
+camelCase form directly. Either way the node's `localName` is
+camelCase — and CSS selector matching for SVG/MathML elements is
+case-sensitive against that canonical form, so
+`querySelectorAll('foreignobject')` **matches nothing**: the payload
+`<svg …><foreignobject><img src=x
+onerror=alert(1)></foreignobject></svg>` sails through. General
+rule: a lowercased name lookup is unsound for **any** foreign-content
+element whose canonical name is not all-lowercase —
+`animateTransform`, `feImage`, `textPath` share the hazard. A
+darylldoyle advisory (GHSA-m9xh-6747-9r6f) shows the same case-gap
+in attribute space: mixed-case `xlink:HrEf` skips a `<use>` nesting
+check.
+
+### 3.4 SVG animation as a deferred attribute write: steering `href` to `javascript:`
+
+SMIL animation elements are a **deferred write to another element's
+attribute** — `<animate attributeName="href" values="…"/>` inside an
+`<a>` sets that anchor's href when it runs, and `fill="freeze"`
+persists the value for the rest of the document. A filter that
+validates only static attributes and ignores
+`attributeName`/`values` on animation tags never sees the href the
+element will become:
+
+- `<svg …><a><animate attributeName="href"
+  values="JavaScript:alert(1)"/><text …>XSS</text></a></svg>` (beat
+  Borewit/svg-sanitizer).
+- Kevin Mizu's Safari `<animateTransform>` variant: Safari checks
+  only that the target attribute is *animatable*, not that it is a
+  transform attribute — `attributeName="href" type="invalid"
+  values="XXX;javascript:alert(1)//" begin="0s" dur="0.1s"
+  fill="freeze"` — with `type="invalid"` producing an empty
+  transform prefix; the `values` list smuggles the `javascript:`
+  frame past a start-only URL check. Requires interaction.
+- This is an actively-exploited family, not a lab curiosity — the
+  **sanitize-html** advisory line is three 2026 CVEs of the same
+  shape: CVE-2026-84371 (flat-URL validation misses the
+  `attributeName`-selected SMIL URL semantics, 1.9.0–2.17.7),
+  CVE-2026-113657 (namespace-prefixed animation tag names skip the
+  animation-element check, fixed 2.18.0), CVE-2026-145156
+  (`attributeName` values with multiple colons bypass
+  `allowedSchemes`, fixed 2.18.2). Server-side case: **Roundcube
+  CVE-2025-68461** — stored XSS via the `animate` tag in an SVG mail
+  attachment through `rcube_washtml`, CVSS 7.2, **CISA-KEV listed**.
+  The browser-side DOMPurify twins: Mizu's Safari bypass fixed in
+  3.2.7, and CVE-2026-116802 (XHTML parser-mode guard skip; a
+  non-default-config hardening bug; fixed **3.4.17**) — the
+  Supplement 2 §2.8 "3.4.6+" floor is superseded by **3.4.17+**.
+- Distinguish from 3.1's `<animate onbegin>` row: that row carries
+  *event handlers* on the animation element; this family *rewrites
+  another element's attribute*. Different sink, same tag.
+
+### 3.5 XSLT as the execution engine: two inert-looking carriers
+
+- **The `<?xml-stylesheet?>` processing instruction** —
+  `<?xml-stylesheet type="text/xsl"
+  href="data:text/xsl;base64,…"??>` loads a self-contained stylesheet
+  (base64 or URL-encoded) whose template builds the payload —
+  `xsl:element name="{concat('scr','ipt')}"` assembles the tag name
+  past static filters, and the script runs **in the document's
+  origin**. Beat safe-svg, sanitize-svg, and SVG-Sanitizer. Engine
+  gate per 3.1: Firefox/Safari only.
+- **The Firefox `Link` response header** — a completely harmless XML
+  body plus `Link: <data:application/xml,…>; rel="stylesheet";
+  type="text/xsl"` executes in Firefox: the response *header* carries
+  the stylesheet (an extension of Firefox's header-driven external
+  CSS loading). Grounded in open Bugzilla 2041923 (sec-low,
+  unpatched): Firefox's async stylesheet loader force-sets
+  `text/xml` on the channel (`txMozillaStylesheetCompiler.cpp`), so
+  the served MIME type and `X-Content-Type-Options: nosniff` are both
+  bypassed — same-origin/CORS still apply. Operator framing: **an
+  endpoint can be XSS-safe in its body and still ship XSS in a
+  response header**; body sanitization is insufficient when the
+  server also controls `Link`.
+
+### 3.6 Safari imports image files as SVG via `<use>` — and the spec says it shouldn't
+
+SVG 2 restricts `<use>` twice: same-origin references only ("this
+specification does not allow cross-origin and data URL resource
+requests in 'use'"), and "if the referenced element… is not an SVG
+element, then the reference is invalid." **Safari deviates on the
+type rule** — it parses a referenced non-SVG image file (a GIF whose
+bytes contain `<g id="x"><image href="1"
+onerror="alert(1)"/></g>`) as an SVG document and imports the
+fragment when a sanitizer-clean host SVG does `<use
+href="/path/test.gif#x"/>`. The carrier need not render as an image
+to be importable (a true dual-rendering polyglot is blocked — "SVG
+is a little too strict" — but that doesn't matter here); content-type
+and magic-byte validators see a harmless GIF, and the same-origin
+rule is satisfied by your own upload. Beat svg-hush, py-svg-hush,
+  and safe-svg. Sanitizer lesson: **allowing `<use>` imports the
+  trust of every writable same-origin path** — the indirection, not
+  the host document, is the payload carrier. (Safari 27 also relaxed
+  external `<use>` to reference whole SVG files without a fragment —
+  the import surface keeps widening.)
+
+### 3.7 The serializer side: validated trees that gain XSS on the way out
+
+The Cloudflare `/cdn-cgi/image/` chain (Searchlight Cyber/Assetnote,
+2026-10-28; no CVE) shows the *other* half of a sanitizer where bugs
+live: `svg-hush` validates the parsed tree, then **reserializes**
+with namespace-URI attributes emitted unescaped — a quote smuggled
+into an `xmlns="…"` value breaks out *after* validation
+(`<svg xmlns=""><a:script
+xmlns:a="http://www.w3.org/1999/xhtml">…</a:script>`). The same
+writeup's delivery stack: a **processing-instruction polyglot**
+(`<?a ><script>…</script> a?>` — XML ends a PI at `?>`, HTML at the
+first `>`, so the bytes are inert XML and live HTML, and
+element-only walkers never visit PIs), then MIME-sniffed delivery
+(no `Content-Type`, no `nosniff`, a `<!doctype html>` body sniffs as
+HTML) and a cached-copy CSP strip via `Cache-Control:
+no-cache="Content-Security-Policy"`. Two reusable lessons: a
+validate-then-reserialize sanitizer must guarantee the output is the
+exact validated tree, and the PI is a two-parser polyglot primitive
+distinct from element-level tricks.
+
+### 3.8 The status board, and why DOMPurify held
+
+- **The six bypassed libraries** (sanitize-svg, Borewit/svg-sanitizer,
+  safe-svg, mattkrick, alnorris/SVG-Sanitizer, cloudflare/svg-hush,
+  py-svg-hush — plus the post-SVG-hush serializer bug) carried **no
+  post-October advisory tied to these classes** at research time;
+  absence of an advisory is not a patch — treat them as still
+  bypassable until a release note names the class.
+- **darylldoyle/svg-sanitizer "held"** but shipped ~10 advisories
+  Sep–Oct 2026 of its own, overlapping the post's classes: the
+  animateTransform-Safari fix (GHSA-q546-85r6-f39q), the
+  entity-resolution `javascript:`-URL bypass (CVE-2026-107380, fixed
+  1.0.0, CVSS 5.4 — an XML-vs-HTML5 entity mismatch), `url()` filter
+  gaps (GHSA-3vh3-jf65-656w), and the mixed-case `xlink:HrEf` row in
+  3.3. "Held then hardened," not immune.
+- **Why DOMPurify held**: it checks **each node against its parent's
+  actual namespace** (the wiki's standing rule — localName alone is
+  unsound), walks integration-point descendants as live HTML, and the
+  dangerous SVG tags (`foreignObject`, `animate`, `set`, `use`) sit
+  on the `svgDisallowed` list by default — the namespace check
+  machinery exists precisely for configs that re-allow them
+  (`animateTransform` remains allowed, which is why the Mizu Safari
+  route mattered historically; fixed at the URI filter since 3.2.7).
+  `SAFE_FOR_XML` is the attribute-value tripwire (its regex catches
+  comment/CDATA/rawtext closers), and the mXSS defense is the
+  sanitize→serialize→**reparse**→inspect loop. The 2.x line remains
+  outside all of this.
+
+### References (Supplement 3, added 2026-12-16)
+
+- PortSwigger, Scalable Vector Grief (Gareth Heyes, 2026-10-27) — https://portswigger.net/research/scalable-vector-grief
+- Chrome for Developers, Removing XSLT for a more secure browser (Ch158 stable 2026-11-17, Ch176 full removal) — https://developer.chrome.com/docs/web-platform/deprecating-xslt
+- Mozilla dev-platform, Intent to Unship: XSLT (2026-08-26; Bugzilla 1990759) — https://groups.google.com/a/mozilla.org/g/dev-platform/c/ZRyt5CzAGfA
+- Bugzilla 2041923, XSLT stylesheet response MIME / nosniff enforcement bypass (open, sec-low) — https://bugzilla.mozilla.org/show_bug.cgi?id=2041923
+- Kevin Mizu, DOMPurify ≤3.2.6 bypass via SMIL animateTransform on Safari (2026-08-17) — https://mizu.re/post/dompurify-bypass-smil-animatetransform-safari
+- GHSA-c6gr-qvv4-5v3f / CVE-2026-116802, DOMPurify XHTML-mode SMIL-href (fix 3.4.17) — advisories.gitlab.com
+- WHATWG HTML Standard, parsing (§13.2 XML/HTML parser split, §13.2.4.2 integration points, §13.2.6.5 SVG tag-name adjustment table) — https://html.spec.whatwg.org/multipage/parsing.html
+- W3C SVG Animations Level 2 (attributeName, fill=freeze) + SVG 2 struct §5.5 (use restrictions) / linking — svgwg.org
+- Cure53 DOMPurify wiki, Attack Classes & Bypass History + src/tags.ts (svgDisallowed) — github.com/cure53/DOMPurify
+- darylldoyle/svg-sanitizer GitHub advisories (Sep–Oct 2026 wave) + CVE-2026-107380 (GitLab record) — github.com/darylldoyle/svg-sanitizer/security/advisories
+- Searchlight Cyber/Assetnote, Cache Me If You Can: XSS in Cloudflare's /cdn-cgi/image/ (2026-10-28) — https://www.slcyber.io/research/cache-me-if-you-can-xss-in-cloudflares-cdn-cgi-image
+- OSV: Roundcube CVE-2025-68461 (KEV), sanitize-html CVE-2026-84371 / CVE-2026-113657, VulnCheck: CVE-2026-145156 — osv.dev
+- WebKit, Features for Safari 27.0 (external-use expansion) — webkit.org
+
+*Supplement added 2026-12-16: the SVG-sanitizer bypass families from the Scalable Vector Grief research, engine-gated (XSLT removed in Chromium stable 158+, alive in Firefox/Safari with an Aug-2027 Firefox sunset), spec-grounded (XML namespace switching vs HTML integration points, the camelCase selector hazard with the WHATWG adjustment table, SMIL deferred attribute writes with fill=freeze persistence, the spec's own <use> same-origin/type rules vs Safari's image-import deviation), the advisory corpus (sanitize-html SMIL family ×3, Roundcube KEV'd, darylldoyle hardening wave, DOMPurify 3.2.7/3.4.17 gates superseding the 3.4.6 floor), the Firefox Link-header XSLT carrier with its open Bugzilla grounding, and the serializer-side escaping lesson — merged from two dispatched deep-research reports (claude-opus-4-8, $4.62) after the PortSwigger post supplied the payload families; payloads are post-sourced facts quoted as stated; unverified leads refused (a Firefox XSLT-output content-injection note dropped pending primary fetch). Extends 1.2, 3.1/3.3, Supplement 1 item 3, and Supplement 2 §2.8; no existing content altered beyond the frontmatter version/source/provenance bump.*
