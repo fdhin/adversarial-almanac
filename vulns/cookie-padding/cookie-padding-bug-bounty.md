@@ -13,7 +13,7 @@ provenance: "upstream-only (owner-approved 2026-12-15): aw-junaid/bug-bounty (MI
 Companion overview: [[cookie-padding]]. Tools are named in prose; the
 tools vault owns their reference pages (PadBuster, padre, RustPad and
 sibling oracle tools have pages there). Ecosystem homes of the same
-math stay in the tech vault — the iis unit for viewstate and
+math stay in the tech vault — the asp-net unit for viewstate and
 WebResource-family oracles, the java-deserialization unit for
 remember-me tokens, the ssl-tls unit for TLS-record CBC oracles; this
 playbook owns the class-generic method on custom-coded targets and
@@ -229,7 +229,7 @@ context will not.
 ### 4.5 Tech-unit dispatch
 
 When the target is an ecosystem rather than custom code: ASP.NET
-viewstate/WebResource oracles and machineKey leakage — the iis unit;
+viewstate/WebResource oracles and machineKey leakage — the asp-net unit;
 framework remember-me tokens that degrade to key hunts — the
 java-deserialization unit; TLS-record CBC oracles (the same padding
 math, different protocol) — the ssl-tls unit. The generic method
