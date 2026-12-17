@@ -271,3 +271,29 @@ status board (six bypassed libraries with no post-October advisories —
 absence ≠ patch; darylldoyle "held then hardened" with its own ~10
 advisory wave; why DOMPurify held — per-node namespace checks +
 svgDisallowed defaults). Unverified leads refused.
+
+Information-disclosure class created (2026-12-16, owner-approved;
+[[information-disclosure]] overview + [[information-disclosure-bug-bounty]]
+playbook, 47 + 305 lines, family: exposure, v1.0): the web-served
+exposure/forgotten-file class — inspired by the "Fuzzing Deeper" article
+(Christensen; workflow facts article-sourced, named-victim case studies
+excluded by hygiene) and grounded by two dispatched Claude Opus research
+agents ($5.54). Coverage: the fuzz-deeper methodology (two-wordlist ffuf
+DIR×FILE clusterbomb, -mc 200,403 rationale, .md/ecsv output with the
+CSV-comma defect and v2.1.0 version gate, rate/jitter discipline with
+nuclei -rl 20); the WAF-ramp junk filter (canary baselines fail because
+rate-based WAFs flip to 403 after the burst — AWS WAF 30s/5-min window
+documented; threshold-based per-host hit-count drop as the real filter);
+Phase 0 surface mapping (Burp "Copy URLs in this branch", gau/httpx, the
+sed/awk path normalizer, robots.txt Disallow seeds, the 116-directory
+lexicon); the eight-row exposure taxonomy with discovery signatures,
+confirm tests, and CWE maps (CWE-538 current name corrected at MITRE,
+CWE-540/548/527/312/530); the severity ladder with the
+disclosure-not-exploitation stop line and trufflehog's read-only
+verification discipline; CVE anchors Mautic CVE-2024-47056 and
+cloudflare/vite-plugin CVE-2025-59427 (direct-fetch config exposure),
+Apache CVE-2021-41773/42013 and rswag CVE-2023-38337 as
+mechanism-contrast rows, and the Gogs guard (.git delete-RCE ≠
+web-served .git exposure). Cross-vault seams set to asp-net (.axd),
+lfi-path-traversal (parameter-driven reads), trufflehog (secret
+verification), spring-boot (actuator), wordpress (/wp/).
