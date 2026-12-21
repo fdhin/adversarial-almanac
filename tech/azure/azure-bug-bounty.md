@@ -2,10 +2,10 @@
 technology: "Microsoft Azure attack surface (ARM / Entra ID / Managed Identity)"
 kind: bug-bounty-methodology
 audience: ai-agent
-version: 1.3
-source: "six2dez/pentest-book (enumeration/cloud/azure.md + enumeration/cloud/serverless.md, no license — rewritten with attribution), accessed 2026-11-13; Supplement 2026-11-13: rewritten from dafthack/CloudPentestCheatsheets (cheatsheets/Azure.md), MIT, accessed 2026-11-13"
-last-refresh: 2026-12-03
-provenance: "upstream-only (pentest-book + primary sources); zero corpus evidence by design — endpoint shapes, headers, role semantics, and defaults verified against Microsoft Learn (IMDS overview, Linux/Windows Run Command, RBAC built-in roles, blob anonymous-read access configuration) during authoring, 2026-11-13; supplemented 2026-11-13 from NetSPI/MicroBurst source analysis (elevateAccess REST form per Microsoft Learn elevate-access doc, token-only ARM paths, automation RunAs pivots, Kudu command/token paths, Wire Server extension-settings decryption — function set verified against repo master); supplemented 2026-11-13 from hausec/PowerZure source analysis (VM disk SAS export, Custom Script Extension/UserData-channel execution, Intune script push — function set verified against repo master); enrichment 2026-12-03 toward the FastAPI methodology standard (triage table, noise/scope discipline, VULNERABLE/SECURE code pairs, current-year CVE table, coverage closeout, References) — new load-bearing claims verified against primary/near-primary sources: the Actor-token cross-tenant technique and CVE-2025-55241 against Dirk-jan Mollema's write-up (dirkjanm.io) and secondary advisory coverage, 2026-era Entra service-side advisories (CVE-2026-69836, CVE-2026-69851) against third-party bulletin summaries citing MSRC/NVD; IMDS/storage/RBAC defaults re-confirmed against Microsoft Learn"
+version: 1.4
+source: "six2dez/pentest-book (enumeration/cloud/azure.md + enumeration/cloud/serverless.md, no license — rewritten with attribution), accessed 2026-11-13; Supplement 2026-11-13: rewritten from dafthack/CloudPentestCheatsheets (cheatsheets/Azure.md), MIT, accessed 2026-11-13; Supplement 2026-12-21: MC1081538 Autodiscover patch impact and surviving tenant-domain enumeration (Sprocket Security write-up accessed 2026-12-21, azmap.dev site and live API test accessed 2026-12-21, BBOT issue #2542 and module docs accessed 2026-12-21, mc.merill.net/MC1081538 parent-verified) — rewritten from owner recon-research report (additions-only; DKIM/MX/Graph API claims for azmap dropped as unsourced)"
+last-refresh: 2026-12-21
+provenance: "upstream-only (pentest-book + primary sources); zero corpus evidence by design — endpoint shapes, headers, role semantics, and defaults verified against Microsoft Learn (IMDS overview, Linux/Windows Run Command, RBAC built-in roles, blob anonymous-read access configuration) during authoring, 2026-11-13; supplemented 2026-11-13 from NetSPI/MicroBurst source analysis (elevateAccess REST form per Microsoft Learn elevate-access doc, token-only ARM paths, automation RunAs pivots, Kudu command/token paths, Wire Server extension-settings decryption — function set verified against repo master); supplemented 2026-11-13 from hausec/PowerZure source analysis (VM disk SAS export, Custom Script Extension/UserData-channel execution, Intune script push — function set verified against repo master); enrichment 2026-12-03 toward the FastAPI methodology standard (triage table, noise/scope discipline, VULNERABLE/SECURE code pairs, current-year CVE table, coverage closeout, References) — new load-bearing claims verified against primary/near-primary sources: the Actor-token cross-tenant technique and CVE-2025-55241 against Dirk-jan Mollema's write-up (dirkjanm.io) and secondary advisory coverage, 2026-era Entra service-side advisories (CVE-2026-69836, CVE-2026-69851) against third-party bulletin summaries citing MSRC/NVD; IMDS/storage/RBAC defaults re-confirmed against Microsoft Learn; supplemented 2026-12-21: MC1081538 Autodiscover patch history and surviving tenant-domain enumeration routes — patch timeline parent-verified against mc.merill.net/MC1081538 and Microsoft Tech Community post 4410095, broken tools confirmed via Sprocket Security write-up (sprocketsecurity.com/blog/tenant-enumeration-is-back, accessed 2026-12-21), azmap.dev API verified live (azmap.dev site accessed 2026-12-21, API tested against microsoft.com), BBOT azure_tenant module rewrite confirmed via issue #2542 (accessed 2026-12-21), OpenID/GetCredentialType/UserRealm endpoints cross-referenced against existing Phase 1. Dropped: unverifiable DKIM/MX/Graph API claims for azmap"
 ---
 
 Companion page: [[azure|Azure attack surface overview]] — ARM / Entra ID / Managed Identity in one model. Tool notes live in the tools vault; Appendix A names tools in prose.
@@ -416,3 +416,53 @@ CVE / technique sources consulted for the current-year table (secondary coverage
 - Microsoft Security Update Guide (authoritative MSRC advisory source; gate on this when trackers disagree) — https://msrc.microsoft.com/update-guide
 
 Upstream methodology sources (rewritten with attribution; function sets verified against repo master) remain as named in the frontmatter `provenance`: six2dez/pentest-book, dafthack/CloudPentestCheatsheets, NetSPI/MicroBurst, hausec/PowerZure.
+
+## Supplement (2026-12-21) — M365 tenant enumeration after the Autodiscover patch (MC1081538), additions-only
+
+Diff verdict: the report documents the MC1081538 Autodiscover SOAP endpoint change and its impact on tenant-domain enumeration tooling, then maps the surviving unauthenticated routes. Patch history parent-verified against mc.merill.net/message/MC1081538 and Microsoft Tech Community post 4410095. Surviving routes verified against the Sprocket Security write-up (sprocketsecurity.com/blog/tenant-enumeration-is-back, accessed 2026-12-21), azmap.dev site and live API test (accessed 2026-12-21), BBOT issue #2542 and module docs (accessed 2026-12-21), and the Microsoft OpenID/GetCredentialType/UserRealm endpoints already documented in Phase 1. Dropped: the report's claim that azmap now combines DKIM lookups, MX brute-force and Graph API — the Sprocket article does not describe azmap's internal technique and these methods are unsourced.
+
+**B1. The patched Autodiscover route.** MC1081538, published 2025-05-23 with rollout late June–late August 2025: Microsoft patched the Exchange Online Get-FederationInformation cmdlet and the Autodiscover SOAP endpoint to return only the domains explicitly passed in the request, killing the tenant-wide federated-domain listing that enumeration tools relied on. Tools that broke: succ (called the SOAP endpoint directly), onedrive_user_enum (lost the tenant name it needed for SharePoint URL patterns), offensive_azure, and AADInternals' public web-based tenant lookup page (taken down by its author after heavy use). The technique is dead; the routes below replace it. Parent-verified: mc.merill.net/message/MC1081538, Microsoft Tech Community post 4410095. Broken tools confirmed: Sprocket Security write-up (accessed 2026-12-21).
+
+**B2. Surviving route: azmap.dev — unauthenticated third-party relay (extends Phase 1 / Priority 11).** A free API on Cloudflare Workers built by the Sprocket Security team, wrapping multiple Microsoft enumeration endpoints behind a single call.
+
+```bash
+# azmap.dev — domain-to-tenant lookup with sister-domain discovery
+curl -s 'https://azmap.dev/api/tenant?domain=example.com' | python3 -I -m json.tool
+# -> {"tenant_id": "...", "tenant_name": "...", "brand_name": "...",
+#     "related_count": N, "related_domains": ["example.com", "example.onmicrosoft.com", ...]}
+
+# reverse lookup by tenant ID
+curl -s 'https://azmap.dev/api/tenant?tenant_id=72f988bf-86f1-41af-91ab-2d7cd011db47' | python3 -I -m json.tool
+# -> tenant information and associated domains
+```
+
+Caveats: third-party relay — requests traverse Sprocket's infrastructure before reaching Microsoft (document the relay in reports; scope-discipline line in most programs). Rate-limited to 100,000 requests per day on Cloudflare's free tier — cache results, never loop. The authors describe it as a stopgap expected to be patched. Verified: API endpoint shape and response fields (azmap.dev site, accessed 2026-12-21; live API test against microsoft.com returned tenant_id, tenant_name, brand_name, related_domains; Sprocket Security article, accessed 2026-12-21).
+
+**B3. Surviving route: BBOT azure_tenant module (extends Phase 1).** BBOT's azure_tenant module was rewritten after MC1081538 broke its original GetFederationInformation backend (issue #2542, opened 2025-07-24, closed as completed 2026-06-09). The rewritten module queries azmap.dev, the ODC federation provider API, OpenID discovery, GetCredentialType, and UserRealm v2 — none of which MC1081538 affects. No API key required; flags: passive, safe, subdomain-enum.
+
+```bash
+# BBOT — run the azure_tenant module against a target domain
+bbot -t example.com -m azure_tenant
+# -> discovers tenant_id, tenant_name, and sister domains via multiple fallback APIs
+# produces AZURE_TENANT, DNS_NAME, and FINDING events
+```
+
+Verified: module rewrite and API list (BBOT issue #2542 maintainer comment, accessed 2026-12-21); module flags and event types (blacklanternsecurity.com/bbot/Stable/modules/list_of_modules/, accessed 2026-12-21).
+
+**B4. Surviving route: per-domain OpenID and credential-type endpoints — direct-to-Microsoft (extends Phase 1).** These Microsoft-hosted endpoints return tenant IDs directly with no intermediary and no patch exposure. Phase 1 already documents `.well-known/openid-configuration` and `getuserrealm.srf`; this supplement notes that they remain unaffected by MC1081538 and serve as the foundation the tool rewrites (BBOT, azmap) fall back on.
+
+```bash
+# OpenID discovery — tenant_id in the issuer field (documented in Phase 1)
+curl -s 'https://login.microsoftonline.com/example.com/v2.0/.well-known/openid-configuration' | \
+  python3 -I -c "import sys,json; print(json.load(sys.stdin)['issuer'])"
+# -> https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/v2.0
+
+# GetCredentialType — user-existence oracle and tenant metadata
+curl -s -X POST 'https://login.microsoftonline.com/common/GetCredentialType' \
+  -H 'Content-Type: application/json' -d '{"username":"admin@example.com"}'
+# -> {"IfExistsResult":0,...}  (0 = user exists, 1 = does not exist)
+# also returns credential type, federation metadata, and tenant branding hints
+# same endpoint Phase 2A spray tooling parses — enumeration feeds targeting
+```
+
+**B5. Scope framing.** Tenant-domain enumeration is unauthenticated information disclosure across a trust boundary: discovering that a target's tenant also hosts test tenants, acquired organizations, forgotten subdomains, or shadow IT domains. Report-grade impact depends on what the extra domains expose — each is expanded attack surface for Phase 2 spray and Phase 1C storage/subdomain enumeration. One caution: enumerating tenant domains is typically in scope; harvesting user lists from discovered domains crosses into data-protection territory in most programs. Document the enumeration as reconnaissance feeding downstream phases, not as a standalone finding unless the exposure itself reveals sensitive organizational structure.

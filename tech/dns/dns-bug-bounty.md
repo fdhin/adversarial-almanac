@@ -3,11 +3,11 @@ technology: "DNS"
 kind: bug-bounty-methodology
 audience: ai-agent
 family: network-services
-version: "1.1"
-last-refresh: "2026-12-15"
+version: "1.2"
+last-refresh: "2026-12-21"
 status: upstream-only
-provenance: "web-researched 2026-11-19 (model claude-opus-4-8). Tool flags verified against ProjectDiscovery docs (dnsx -wd/-wt, shuffledns -mode/-r, alterx -enrich/-ac, subfinder -all/-rL), dnsrecon man page (-t axfr/-a/-t brt), ISC/delv DNSSEC validation guides, EdOverflow/can-i-take-over-xyz fingerprint model, and the 2026 'Borrowed Trust' NS-delegation campaign (Cyble/DEV/Akamai). External-surface angle complements the role-fingerprint overview [[dns]] and the internal-server variant [[dns-bind]]. SUPPLEMENT 1 2026-12-15: six verified deltas from aw-junaid/bug-bounty DNS-rebinding and broken-link methodology+cheatsheets — browser-side rebinding as an SOP-bypass class (Phase 5 covered server-side only), rbndr.us/sslip.io zero-setup rebind infrastructure, mechanism-verified anchors F5 CVE-2019-6663 (GHSA-2x5q-fj99-48h5, anti-DNS-pinning config utility) and SillyTavern CVE-2025-59159/GHSA-7cxj-w27x-x78q (host-whitelist fix disabled by default), Redis-class inline-command rebinding cross-linked to [[redis]], and content-reference broken-link hijacking (registrar-level claimability gate, distinct from Phase 4). Refused: Jenkins CVE-2016-0788 rebinding claim (real CVE, wrong mechanism — JRMP deserialization), Apache Guacamole CVE-2024-1234 (unverifiable), CVE-2017-1000107 / CVE-2018-1000001 / CVE-2019-14234 / CVE-2025-33081 (real IDs misattributed by the source to other bugs), class-generic XSS/SSRF/redirect methodologies (vulns-vault shape), named-victim anecdotes, IP-literal SSRF encodings."
-source: "ProjectDiscovery dnsx/shuffledns/alterx/subfinder usage docs (accessed 2026-11-19); dnsrecon man page (Debian/Kali); OWASP WSTG subdomain-takeover test; EdOverflow/can-i-take-over-xyz; AWS Route53 dangling-delegation docs; Cyble/DEV/Akamai 'Borrowed Trust' Azure DNS takeover reporting (2026); oneuptime/ISC DNSSEC-with-dig-and-delv guides. CVE/campaign facts spot-verified; tool flags are version-sensitive — confirm with `-h` on the installed build; supplement 1 2026-12-15: browser-side SOP-bypass rebinding, zero-setup rebind infrastructure, verified rebinding anchors (F5 CVE-2019-6663, SillyTavern CVE-2025-59159), non-HTTP-service rebinding, broken-link hijacking via lapsed-domain registration — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only"
+provenance: "web-researched 2026-11-19 (model claude-opus-4-8). Tool flags verified against ProjectDiscovery docs (dnsx -wd/-wt, shuffledns -mode/-r, alterx -enrich/-ac, subfinder -all/-rL), dnsrecon man page (-t axfr/-a/-t brt), ISC/delv DNSSEC validation guides, EdOverflow/can-i-take-over-xyz fingerprint model, and the 2026 'Borrowed Trust' NS-delegation campaign (Cyble/DEV/Akamai). External-surface angle complements the role-fingerprint overview [[dns]] and the internal-server variant [[dns-bind]]. SUPPLEMENT 1 2026-12-15: six verified deltas from aw-junaid/bug-bounty DNS-rebinding and broken-link methodology+cheatsheets — browser-side rebinding as an SOP-bypass class (Phase 5 covered server-side only), rbndr.us/sslip.io zero-setup rebind infrastructure, mechanism-verified anchors F5 CVE-2019-6663 (GHSA-2x5q-fj99-48h5, anti-DNS-pinning config utility) and SillyTavern CVE-2025-59159/GHSA-7cxj-w27x-x78q (host-whitelist fix disabled by default), Redis-class inline-command rebinding cross-linked to [[redis]], and content-reference broken-link hijacking (registrar-level claimability gate, distinct from Phase 4). Refused: Jenkins CVE-2016-0788 rebinding claim (real CVE, wrong mechanism — JRMP deserialization), Apache Guacamole CVE-2024-1234 (unverifiable), CVE-2017-1000107 / CVE-2018-1000001 / CVE-2019-14234 / CVE-2025-33081 (real IDs misattributed by the source to other bugs), class-generic XSS/SSRF/redirect methodologies (vulns-vault shape), named-victim anecdotes, IP-literal SSRF encodings. SUPPLEMENT 2 2026-12-21: four verified deltas from owner recon-research report — DNSSEC NSEC/NSEC3 zone walking via nsec3map (auto-detect and hashcat export verified against GitHub README) with nmap dns-nsec-enum/dns-nsec3-enum as lighter alternatives (nmap.org NSE docs), IPv6 ip6.arpa nibble-tree enumeration via dnsrevenum6/thc-ipv6 (man page, kali.org) and nmap dns-ip6-arpa-scan (nmap.org), ECS geo-steering sweeps via nmap dns-client-subnet-scan (nmap.org NSE docs) and dig +subnet, BGPView shutdown (MISP warninglists #318 parent-verified, NXDOMAIN self-verified 2026-12-21) with RIPEstat/RDAP/bgp.tools replacement pipeline documented. Dropped: dnsglobe (tool not locatable at any public repository), DNS cache snooping (scope/reliability issues, not recommended)."
+source: "ProjectDiscovery dnsx/shuffledns/alterx/subfinder usage docs (accessed 2026-11-19); dnsrecon man page (Debian/Kali); OWASP WSTG subdomain-takeover test; EdOverflow/can-i-take-over-xyz; AWS Route53 dangling-delegation docs; Cyble/DEV/Akamai 'Borrowed Trust' Azure DNS takeover reporting (2026); oneuptime/ISC DNSSEC-with-dig-and-delv guides. CVE/campaign facts spot-verified; tool flags are version-sensitive — confirm with `-h` on the installed build; supplement 1 2026-12-15: browser-side SOP-bypass rebinding, zero-setup rebind infrastructure, verified rebinding anchors (F5 CVE-2019-6663, SillyTavern CVE-2025-59159), non-HTTP-service rebinding, broken-link hijacking via lapsed-domain registration — rewritten from aw-junaid/bug-bounty methodology (MIT; accessed 2026-12-15; facts verified against primary advisories), additions-only; supplement 2 2026-12-21: DNSSEC zone walking (nsec3map GitHub README anonion0/nsec3map, nmap.org dns-nsec-enum/dns-nsec3-enum NSE docs), IPv6 reverse enumeration (dnsrevenum6 man page via kali.org/tools/thc-ipv6, nmap.org dns-ip6-arpa-scan NSE docs), ECS geo-steering (nmap.org dns-client-subnet-scan NSE docs), BGPView shutdown and replacements (MISP/misp-warninglists issue #318 accessed 2026-12-21, bgp.tools/kb/api accessed 2026-12-21, stat.ripe.net) — rewritten from owner recon-research report (additions-only; dnsglobe dropped as unlocatable, DNS cache snooping noted as not recommended)"
 ---
 
 # DNS bug bounty methodology
@@ -339,3 +339,74 @@ Diff verdict: the source's rebinding core — the short-TTL two-lookup model, fi
 5. **Defender visibility of a rebind (Phase 7's blue-red framing).** The resolver-log signature: one name answering at near-zero TTL, alternating between public and private addresses — the rebinding analog of Phase 7's tunneling detections. On an assessment, name it as the detection the customer should baseline; red-side, it is how loud a rebind demonstration will be in their logs.
 
 6. **Broken-link hijacking — the content-reference cousin of Phase 4.** Phase 4's dangling records live in the victim's *zone*; the cousin needs no DNS record at all. The victim's pages or scripts *reference* a URL whose parent domain's registration has lapsed — nothing in the zone dangles; the domain itself is gone. Discovery: crawl in-scope content and extract every referenced external hostname (the npm broken-link-checker `blc` and `wget --spider` sweeps do the crawl; CT-log aggregators double as a lapsed-domain inventory), then gate claimability at the *registrar*: NXDOMAIN on the domain's apex plus WHOIS availability — a different gate from Phase 4's provider fingerprint (registrable-at-registrar vs. claimable-at-provider). Impact ladder: a lapsed domain the victim's pages load as `<script src>`/`<link>` executes your JavaScript **on the victim's origin** once re-registered and the original path recreated (stored-XSS-class, cookie scope included); plain hyperlinks inherit the domain's residual trust for phishing. The class is live in the wild: a widely reported 2025 research campaign registered lapsed C2 domains that deployed web shells kept calling home to — same registration mistake, sinkhole direction. Evidence standard mirrors 4.3 with one hard addition: registration is real money and a third-party-visible act — coordinate with the program *before* buying, serve only the benign unique token at the recreated path, capture the dangling reference (pre) and the token served (post), then hand the domain back or let it lapse, and say so in the report. Remediation to recommend: monitor outbound references for lapsed targets, 301 moved content, and subresource integrity/host pinning for third-party scripts.
+
+## Supplement 2 — 2026-12-21 (owner recon-research report deltas, additions-only)
+
+Diff verdict: the report contributes four asset-discovery techniques that extend the passive/active enumeration pipeline and one ownership-pivoting infrastructure update. DNSSEC zone walking, IPv6 ip6.arpa reverse-tree enumeration, and EDNS Client Subnet geo-steering sweeps are orthogonal discovery methods the base document did not cover; each verified against upstream tool documentation as marked below. The BGPView shutdown obsoletes a commonly referenced ASN-lookup API and requires documenting the replacement pipeline. Dropped: dnsglobe (the named ECS scanning tool does not exist at any locatable public repository — the technique is covered using nmap dns-client-subnet-scan and manual dig +subnet instead); DNS cache snooping (noted as not recommended — queries third-party recursive resolvers outside typical authorized scope, and modern resolvers that randomize source ports and enforce bailiwick checks make its results unreliable).
+
+1. **DNSSEC zone walking as asset discovery (extends Phase 6.2).** A signed zone using NSEC publishes a sorted chain of every name in the zone — walk it and you have the equivalent of a Phase 1 AXFR without needing the transfer ACL. NSEC3 hashes the names first, but the hash chain is still walkable; the collected hashes export for offline dictionary cracking. The tool nsec3map (GitHub: anonion0/nsec3map; PyPI: n3map) auto-detects whether the zone uses NSEC or NSEC3 and walks accordingly.
+
+```bash
+# nsec3map — auto-detect and walk
+nsec3map example.com -o example.com.zone
+# NSEC zone: hostnames appear directly in the zone file
+# NSEC3 zone: hashed names collected; export for offline cracking:
+n3map-hashcatify example.com.zone example.com.hashcat
+hashcat -m 8300 example.com.hashcat wordlist.txt
+# -> cracked hashes reveal the zone's real hostnames
+```
+
+Decision rule: works against self-hosted authoritative servers and registrar-signed zones that use static NSEC/NSEC3 records. On-the-fly signing providers (Cloudflare, NS1, and similar large managed-DNS operators) generate minimally-covering NSEC3 records per query; nsec3map detects the resulting overlapping records and aborts by default. **Check the target's nameserver provider before spending queries** — if the NS set points at a large managed-DNS provider, on-the-fly signing is near-certain and walking will not produce usable results. Lighter alternative for a quick probe: nmap's `dns-nsec-enum` (NSEC zones) and `dns-nsec3-enum` (NSEC3 zones, collects hashes for offline cracking) — `nmap -sU -p 53 target.example.com --script=dns-nsec-enum --script-args dns-nsec-enum.domains=example.com`. Report-grade framing: full-zone namespace disclosure via DNSSEC design; severity depends on what the zone reveals (internal hostnames, staging infrastructure, service topology). Verified: nsec3map auto-detect and hashcat export (GitHub README, accessed 2026-12-21); nmap NSE scripts (nmap.org NSE docs).
+
+2. **IPv6 reverse-tree walking via ip6.arpa (extends Phase 3).** Brute-forcing a /48 IPv6 prefix is infeasible (2^80 addresses), but the ip6.arpa reverse tree is sparse and prunable: query each nibble position and NXDOMAIN prunes the entire subtree while NOERROR (or an answer) signals at least one PTR exists below — a binary search that maps the allocation without brute force.
+
+```bash
+# dnsrevenum6 (thc-ipv6 toolkit) — nibble-tree walk against the target's reverse-DNS server
+dnsrevenum6 198.51.100.10 2001:db8:abcd::/48
+# -> discovers PTR records by pruning empty nibble branches
+# use -t to switch to TCP if UDP produces excessive timeouts
+
+# nmap alternative — same nibble-pruning technique
+nmap --script dns-ip6-arpa-scan --script-args='prefix=2001:db8:abcd::/48'
+# -> lists discovered IPv6 addresses with their PTR hostnames
+```
+
+Defenses: wildcard synthesis in the reverse zone (every nibble answers, defeating NXDOMAIN pruning — the ip6dnshide technique), and servers that mishandle empty non-terminals (returning NXDOMAIN where NOERROR is correct, pruning real entries). Low-noise technique: queries hit only the target's reverse-DNS servers and traffic volume is proportional to real records, not prefix size. Each discovered PTR hostname feeds the Phase 3 candidate list. Verified: dnsrevenum6 usage and flags (man page via kali.org/tools/thc-ipv6, accessed 2026-12-21); nmap dns-ip6-arpa-scan (nmap.org NSE docs).
+
+3. **ECS geo-steering sweeps — RFC 7871 (extends Phase 3).** Queries carrying different EDNS Client Subnet values reveal geo-steered A/CNAME answers: the authoritative returns a different address or CDN edge depending on the claimed client subnet, exposing regional origins and per-country infrastructure the target serves from.
+
+```bash
+# nmap dns-client-subnet-scan — sweep from multiple claimed subnets
+nmap -sU -p 53 target.example.com --script dns-client-subnet-scan \
+  --script-args 'dns-client-subnet-scan.domain=example.com,dns-client-subnet-scan.address=198.51.100.10'
+# -> lists A records returned for the claimed subnet; repeat with addresses from different geolocations
+
+# manual single-query check with dig (BIND 9.11+)
+dig @ns1.example.com example.com A +subnet=198.51.100.0/24
+# compare against a different claimed subnet:
+dig @ns1.example.com example.com A +subnet=203.0.113.0/24
+# different A records = geo-steering is active and the server honors ECS
+# identical answers = server ignores ECS from your source (not conclusive — may allowlist resolvers)
+```
+
+Caveat: works only where the authoritative honors ECS — some providers allowlist specific resolvers and silently ignore the option from unknown sources. A negative result (identical answers for all subnets) does not prove absence of geo-steering; it means the server did not act on your ECS option. Each unique answer is a distinct IP or CDN hostname to add to the Phase 3 asset inventory. Verified: nmap dns-client-subnet-scan usage, arguments, and output format (nmap.org NSE docs, accessed 2026-12-21); dig +subnet syntax (BIND 9.11+ release notes).
+
+4. **Ownership pivoting: BGPView replacement pipeline (extends Phase 3).** BGPView (bgpview.io) was permanently shut down 2025-11-26 (MISP/misp-warninglists issue #318, parent-verified; the domain and its API host no longer resolve — self-verified 2026-12-21). Tools and automation that called its ASN/prefix/search API need replacement. The ASN→prefix→IP seeding step is the ownership foundation of the Phase 3 enumeration pipeline: start from an organization's ASN, expand to announced prefixes, then resolve those to individual IPs for the discovery queue.
+
+```bash
+# RIPEstat (RIR-operated by RIPE NCC, free JSON API, no key required) — announced prefixes for an ASN
+curl -s 'https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS13335' | \
+  python3 -I -c "import sys,json; [print(p['prefix']) for p in json.load(sys.stdin)['data']['prefixes']]"
+# -> 104.16.0.0/13
+#    172.64.0.0/13
+#    ...  (every prefix the ASN originates)
+
+# RDAP (IETF successor to WHOIS, registry-authoritative) — entity and network lookups
+curl -s 'https://rdap.arin.net/registry/autnum/13335' | \
+  python3 -I -c "import sys,json; d=json.load(sys.stdin); print(d.get('name'), d.get('handle'))"
+# -> CLOUDFLARENET AS13335   (live registry entity data; each RIR serves its own RDAP endpoint)
+```
+
+bgp.tools offers a free API tier (bgp.tools/kb/api; requires a descriptive User-Agent header; no SLA; extra endpoints available to paying customers) for prefix, ASN, and table-view data — a third-party aggregator, not registry-authoritative. Pipeline order: **ASN** (from RDAP/WHOIS org-name search) → **prefixes** (RIPEstat announced-prefixes) → **IPs** (expand CIDR) → feed into Phase 3 resolution. Verified: BGPView shutdown (MISP warninglists #318, accessed 2026-12-21; DNS resolution failure self-verified); RIPEstat API (stat.ripe.net, well-established RIR service); bgp.tools API terms (bgp.tools/kb/api, accessed 2026-12-21).
+
+5. **Dropped: DNS cache snooping.** The technique queries a third-party recursive resolver with the RD (recursion desired) flag cleared — a cached answer means someone recently looked up that name, leaking browsing or service-usage patterns. Not recommended for methodology inclusion: querying resolvers you do not operate falls outside typical authorized scope, and modern resolvers that randomize source ports, enforce strict bailiwick checking, and return REFUSED for non-recursive queries make the results unreliable.

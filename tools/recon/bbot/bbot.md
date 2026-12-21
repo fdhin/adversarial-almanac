@@ -432,3 +432,57 @@ The usual alternative is a shell pipeline: `subfinder`/`amass` → `dnsx` → `h
 - BBOT 3.0 release notes (VULNERABILITY merged into FINDING) — https://blog.blacklanternsecurity.com/p/bbot-30
 
 *Research supplement added 2026-11-16, grounded in the official BBOT documentation and GitHub repository listed above (every flag, config key, module and event type verified against the Stable docs and v3.x CLI help; `-p safe`/target-regex corrected to the real `-rf safe` + `-b "RE:"` controls; VULNERABILITY→FINDING merge confirmed against the 3.0 notes). Earlier "Typical use cases" command patterns remain sourced from HackTricks (CC BY-NC; rewritten) plus upstream docs. (model: claude-opus-4-8).*
+
+## Supplement (2026-12-21) — upstream 3.1.x state and upgrade impact
+
+*Additions-only — upstream state re-verified 2026-12-21; nothing above was rewritten. Commands verified against upstream blacklanternsecurity/bbot.*
+
+### 3.1.0 breaking changes
+
+BBOT 3.1.0 raises the Python floor to `requires-python >=3.11,<3.16`. The packaged v3.0.2 build in this vault will not upgrade automatically; verify your Python version before moving to 3.1.x.
+
+The `portfilter` module was removed — CDN/WAF port filtering moved into the core engine and is on by default (only 80/443 kept on CDN-fronted hosts). Pass `--allow-cdn-ports` to scan all ports on CDN hosts. Presets or `-m`/`-em` referencing `portfilter` error on 3.1.x.
+
+Output modules are now additive: enabling one no longer disables the defaults. Use `exclude_output_modules` to drop an unwanted default output module from a preset.
+
+New modules: `legba` (credential brute-forcing, flagged `invasive`), `trajan` (GitHub/GitLab/Azure DevOps/Jenkins/JFrog misconfiguration scanning), `virtualhost` (vhost fuzzing), `waf_bypass`, `shodan_enterprise`, and Hetzner object-storage bucket enumeration. Removed: `wappalyzer`, `smuggler`, `digitorus`, `sitedossier`, `passivetotal`, `wpscan` — remove any reference to these from custom presets before upgrading.
+
+### 3.1.1 security hardening (2026-12-17)
+
+**`gitdumper` removed** (#3726). The module had ongoing security issues; it may return after a redesign. The `git` module still detects exposed `.git` directories. Phase 3 above references `gitdumper` — on 3.1.1 that module no longer exists; replace it with the `git` module for directory detection, or use trufflehog for credential exposure in repositories.
+
+**`gitlab_onprem` token isolation** (#3723). The module's API token is now sent only to hosts listed in `modules.gitlab_onprem.api_key_hosts`. Without that setting, the module warns and sends no token. Previously any server presenting an `X-Gitlab-Meta` header could receive it.
+
+Configure the host allowlist when using a self-hosted GitLab token:
+
+```
+bbot -t example.com -p subdomain-enum -m gitlab_onprem \
+  -c modules.gitlab_onprem.api_key="glpat-XXXXX" \
+  modules.gitlab_onprem.api_key_hosts='["gitlab.example.com"]'
+```
+
+Outcome: the token reaches only `gitlab.example.com`; any other discovered host is queried without credentials.
+
+**`trufflehog` reclassified as `invasive`** (#3704). Scans using `-rf safe` or `-ef invasive` no longer include it. A new `verify` option (default on) controls whether discovered credentials are tested against their service:
+
+```
+bbot -t example.com -m trufflehog -c modules.trufflehog.verify=false
+```
+
+Outcome: trufflehog reports possible secrets without outbound verification traffic against the credential's service.
+
+**Loopback filtering** (#3648). Active modules skip hosts resolving to loopback addresses. The `dnsresolve` module tags these `loopback` and reports in-scope ones as INFO findings. Pass `--allow-loopback` when testing local infrastructure intentionally.
+
+**Repeated CLI list options** (#3690). Passing the same list flag more than once (e.g. `-c key=a -c key=b`) is now an error. Put all values after a single flag.
+
+**API token masking** (#3693). Tokens are redacted in logged command lines and in `output.nmap.xml`.
+
+### azure_tenant module rewrite
+
+The `azure_tenant` module was rewritten after Microsoft message MC1081538 (rollout June–August 2025) broke the `GetFederationInformation` SOAP endpoint it relied on. The module now queries azmap.dev, the ODC federation provider API, OpenID discovery, GetCredentialType, and UserRealm v2 — none of which the Microsoft change affects. The AADInternals note covers MC1081538 and its broader impact on tenant enumeration tooling.
+
+### Upgrade checklist for packaged 3.0.x users
+
+Remove references to `portfilter`, `gitdumper`, `wappalyzer`, `smuggler`, `digitorus`, `sitedossier`, `passivetotal`, and `wpscan` from custom presets before upgrading. If scans rely on `trufflehog` in `-rf safe` mode, it silently drops out on 3.1.x; add it back explicitly with `-m trufflehog` and assess the `invasive` flag against the program's rules of engagement. Set `modules.gitlab_onprem.api_key_hosts` if using a GitLab token. Confirm Python >=3.11 is available.
+
+*Supplement sourced from the BBOT v3.1.1 release notes (2026-12-17, github.com/blacklanternsecurity/bbot/releases/tag/v3.1.1), v3.1.0 release notes, and issue #2542 (azure\_tenant rewrite, closed 2026-06-09). The research report's CVE-2026-155133/-155135/-155136 claims could not be verified in the release notes and are omitted; GHSA-j8hx-8rwr-m96f returns 404 (confirmed). (model: claude-opus-4-6).*

@@ -288,3 +288,32 @@ Keep raw, oversized permutation lists out of the report body — attach a sample
 - Introducing alterx (ProjectDiscovery blog) — https://blog.projectdiscovery.io/introducing-alterx-simplifying-active-subdomain-enumeration-with-patterns/
 
 *Research supplement added 2026-11-16, grounded in the upstream alterx README, `permutations.yaml`, and docs.projectdiscovery.io (overview/usage/running) as cited above (model: claude-opus-4-8).*
+
+## Supplement (2026-12-21) — v0.1.0 pattern mining
+
+*Additions-only — upstream state re-verified 2026-12-21; nothing above was rewritten. Commands verified against upstream projectdiscovery/alterx.*
+
+### Pattern mining (v0.1.0, 2026-12-11)
+
+v0.1.0 integrates the Regulator algorithm as a Go port, adding automatic pattern mining: alterx discovers subdomain naming conventions from the input list and generates permutations that follow them. Three modes control mining via `-m`: `both` (default — mined patterns plus the default/custom set), `default` (default patterns only, no mining), and `discover` (mined patterns only). The `-es` estimate excludes mined names from its count.
+
+Mine patterns from known subdomains and generate convention-aware permutations:
+
+```
+alterx -list seeds.txt -m both -limit 20000 -o perms.txt
+```
+
+Outcome: analyzes the input subdomains for naming conventions (e.g. `<env>-<service>.example.com`), combines mined patterns with the default set, and writes up to 20,000 permutations to `perms.txt`. Pass `-m default` to skip mining for large input lists, or `-m discover` to use only mined patterns.
+
+Save and reuse discovered rules across targets:
+
+```
+alterx -list seeds.txt -save-rules rules.json -o perms.txt
+alterx -list new-seeds.txt -load-rules rules.json -limit 10000 | dnsx -silent -rl 100
+```
+
+Outcome: the first command saves the mined naming conventions to `rules.json` alongside normal generation; the second applies saved rules to a different seed set, generates up to 10,000 permutations, and resolves them at 100 queries/second. Loaded rules run after any rules mined from the new input.
+
+The standalone Regulator project (cramppet/regulator) has been dormant since February 2023 with no license file. alterx is the maintained, MIT-licensed implementation of the same algorithm.
+
+*Supplement sourced from the upstream alterx README (raw.githubusercontent.com/projectdiscovery/alterx/main/README.md) and v0.1.0 release (2026-12-11, PRs #283, #284). Regulator dormancy verified at github.com/cramppet/regulator (last commit 2023-02-18, no LICENSE file). (model: claude-opus-4-6).*

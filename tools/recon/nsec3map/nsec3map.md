@@ -84,3 +84,29 @@ n3map-johnify example.com.zone example.com.john && john example.com.john
 Outcome: converts the zone file's NSEC3 records into John the Ripper's NSEC3 format and starts cracking them (the format is built into JtR jumbo); use `n3map-hashcatify example.com.zone example.com.hashcat` and `hashcat -m 8300 example.com.hashcat` for the hashcat route.
 
 *No corpus evidence — derived from upstream documentation (usage examples and options from the packaged README).*
+
+## Supplement (2026-12-21) — current state and operational scope
+
+*Additions-only — upstream state re-verified 2026-12-21; nothing above was rewritten. Commands verified against upstream anonion0/nsec3map.*
+
+### Installation from PyPI
+
+nsec3map is published on PyPI as `n3map` (v0.8.2, released 2023-03-06). Install with zone-size prediction support:
+
+```
+pip install n3map[predict]
+```
+
+Outcome: installs `n3map`, `n3map-johnify`, and `n3map-hashcatify` commands, with numpy/scipy for the `-p` progress and zone-size prediction feature.
+
+### Operational scope
+
+n3map auto-detects whether a zone uses NSEC or NSEC3 and selects the corresponding enumeration method. NSEC/NSEC3 chain walking works against zones that serve static denial-of-existence records — typically self-hosted authoritative nameservers and registrar-signed zones. Large DNS providers that generate NSEC3 records on the fly (minimally-covering or "white lie" responses) defeat chain walking because consecutive queries return non-overlapping, dynamically computed ranges rather than a walkable chain. Check the target zone's nameserver software before scheduling: BIND with inline signing and PowerDNS with NSEC3 narrowing serve static chains; Cloudflare, Google Cloud DNS, and AWS Route 53 use on-the-fly signing.
+
+For lighter DNSSEC enumeration, nmap ships `dns-nsec-enum` (NSEC walking) and `dns-nsec3-enum` (NSEC3 hash collection) as NSE scripts — suitable for a quick check of a single zone without installing n3map.
+
+### Maintenance status
+
+Upstream development is quiet: the last PyPI release was March 2023, and the GitHub repository (anonion0/nsec3map) has had no commits since the same date. The tool remains functional for its purpose, but DNS changes (new hash algorithms, NSEC3 iteration-count limits per RFC 9276) may not be tracked. The PyPI listing describes it as "still mostly a PoC."
+
+*Supplement sourced from PyPI (pypi.org/project/n3map, v0.8.2) and the upstream README (raw.githubusercontent.com/anonion0/nsec3map/master/README.md). The research report's claim that n3map aborts on NSEC3 White Lies could not be verified in the README and is omitted; the operational limitation of on-the-fly signers is described from the technique's known properties. (model: claude-opus-4-6).*

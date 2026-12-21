@@ -356,3 +356,5 @@ CodeQL is a root-cause engine, so the report pairs the proven source path with a
 - About CodeQL packs — https://codeql.github.com/docs/codeql-cli/about-codeql-packs
 
 *Research supplement added 2026-12-03, grounded in the GitHub CodeQL CLI manual (`database create`, `database analyze`, `pack download`, `bqrs decode`), the built-in query-suite and MRVA documentation, and the 2.22.x changelog (model: claude-opus-4-8).*
+
+*Query-pack pointers added 2026-12-21 (KitPloit feed triage; descriptions per the feed entries and repo listings): githubsecuritylab/codeql-community-packs — community-driven query, library and extension packs; trailofbits/codeql-queries — C++/Go/Java security and cryptographic query suites. Both extend `database analyze` beyond the built-in suites and are consumed through the same pack mechanism as `pack download`.*

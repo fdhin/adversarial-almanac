@@ -62,3 +62,15 @@ cloud_enum -k example --disable-azure -qs -l findings.txt -f json
 Outcome: skips Azure checks and disables all mutations and second-level scans (`-qs`), then appends confirmed findings to findings.txt in JSON — a quick AWS/GCP-only pass suitable for scripting.
 
 *No corpus evidence — derived from upstream documentation.*
+
+## Supplement (2026-12-21) — project status and alternatives
+
+*Additions-only — upstream state re-verified 2026-12-21; nothing above was rewritten. Commands verified against upstream initstring/cloud_enum.*
+
+### Project status
+
+The cloud_enum README's "Future of cloud_enum" section states that the author has not actively used the tool in some time and is migrating its functionality into Nuclei templates (nuclei-templates PR #6865). Bug-fix PRs are still reviewed on a best-effort basis, but no major changes are planned.
+
+For new pipelines, prefer Nuclei cloud-resource templates or BBOT's bucket and cloud-enum modules (`-p cloud-enum`), both of which are actively maintained and cover the same provider surfaces. Bucket Stream (eth0izzle/bucket-stream), the CT-log-driven bucket-guessing tool, is explicitly unmaintained per its own README; its last functional commit was February 2020 (the sole change since was a 2025 README update marking it as such).
+
+*Supplement sourced from the upstream cloud\_enum README (raw.githubusercontent.com/initstring/cloud\_enum/master/README.md) and the Bucket Stream repository (github.com/eth0izzle/bucket-stream, last functional commit 2020-02-03, "no longer maintained" notice added 2025-02-28). (model: claude-opus-4-6).*
