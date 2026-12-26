@@ -1,0 +1,7 @@
+# Obsidian workspace state (UI-local, churns constantly)
+.obsidian/
+
+# Editor/OS noise
+.DS_Store
+Thumbs.db
+*.tmp
